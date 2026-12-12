@@ -42,16 +42,25 @@ function readingOf(w: { balanceMicros: number; daily?: { usedMicros: number | nu
 }
 
 /**
- * The charge of one step between two wallet reads. This computer's own spending today comes first: other computers
- * and other apps on the same publik account spend from the same balance, so the balance drop can hold their charges
- * too (blind test r2: a toast said $0.111 while the daily meter of this computer said $0.03). The balance drop is
- * the answer only when publik reports no spending for this computer. Never an estimate: unknown is null.
+ * The charge of one step between two wallet reads: what this computer spent today since the first read (publik
+ * counts settled charges per key). The balance drop is not the charge: it also holds the request's temporary hold
+ * while publik settles it, and what other computers on the same account spend (blind test r2: a tailored resume was
+ * charged about $0.016, with a hold of about $0.0997, and the toast said "$0.111"). The balance drop is used only
+ * when publik reports no daily spending at all. "pending": the balance dropped but no charge is settled yet.
+ * Never an estimate: unknown is null.
  */
-export function chargeBetween(before: PublikReading, after: PublikReading): number | null {
-  if (before.usedToday !== null && after.usedToday !== null && before.resetsAt === after.resetsAt && after.usedToday - before.usedToday > 0) return after.usedToday - before.usedToday;
-  if (before.balance !== null && after.balance !== null && before.balance - after.balance > 0) return before.balance - after.balance;
-  return null;
+export function chargeBetween(before: PublikReading, after: PublikReading): { cost: number | null; pending: boolean } {
+  if (before.usedToday !== null && after.usedToday !== null && before.resetsAt === after.resetsAt) {
+    const used = after.usedToday - before.usedToday;
+    if (used > 0) return { cost: used, pending: false };
+    return { cost: null, pending: before.balance !== null && after.balance !== null && after.balance < before.balance };
+  }
+  if (before.usedToday === null && before.balance !== null && after.balance !== null && before.balance - after.balance > 0) return { cost: before.balance - after.balance, pending: false };
+  return { cost: null, pending: false };
 }
+
+/** Waits between wallet reads while a charge settles (tests set it to 0). */
+export const SETTLE_WAIT_MS = { value: 1_500 };
 
 export class AiFacade {
   readonly engine: AiEngine;
@@ -109,7 +118,12 @@ export class AiFacade {
     if (before === null) return null;
     try {
       await this.engine.idle();
-      return chargeBetween(before, readingOf((await this.engine.publik.refresh()).wallet));
+      // A charge settles a moment after the answer ends: read again a few times while only the hold shows.
+      for (let attempt = 0; ; attempt++) {
+        const r = chargeBetween(before, readingOf((await this.engine.publik.refresh()).wallet));
+        if (!r.pending || attempt >= 3) return r.cost;
+        await new Promise((ok) => setTimeout(ok, SETTLE_WAIT_MS.value));
+      }
     } catch { return null; }
   }
 
