@@ -4,6 +4,7 @@
 import type { PdfItem, PdfPageInfo } from '../pdf-read.ts';
 import { readZip } from '../zip.ts';
 import { isBulletLine, normalizeText, stripBullet } from '../text.ts';
+import { dateWrapJoiner } from './dates.ts';
 
 export interface SrcLine {
   text: string;
@@ -144,7 +145,82 @@ export function pdfPageLines(p: PdfPageInfo): SrcLine[] {
   const rows = rowsOf(p.items);
   if (!rows.length) return [];
   const edgeYs = new Set([...rows.slice(0, 2), ...rows.slice(-2)].map((r) => r.y));
-  return pdfPageLinesInner(p, rows).map(({ _y, ...l }) => ({ ...l, edge: _y !== undefined && edgeYs.has(_y) }));
+  const lines = pdfPageLinesInner(p, rows).map(({ _y, ...l }) => ({ ...l, edge: _y !== undefined && edgeYs.has(_y) }));
+  return joinWrappedLines(lines, { pageWidth: p.width, pitch: monoPitch(p.items) });
+}
+
+const MONO_FONT = /mono|courier|monaco|menlo|consol|lucida ?console|typewriter|source ?code|fira ?code|jetbrains|inconsolata|andale|ocr-?[ab]|cascadia|fixedsys/i;
+
+/**
+ * The width of one character when the page is set in a fixed-pitch font (a text file printed to PDF, a typewriter
+ * look), else null. Such files wrap long lines at a fixed column, often inside a word.
+ */
+export function monoPitch(items: PdfItem[]): number | null {
+  const runs = items.filter((i) => i.width > 0 && i.text === i.text.trim() && [...i.text].length >= 3);
+  if (runs.length < 5) return null;
+  const ratios = runs.map((i) => i.width / [...i.text].length);
+  const med = median(ratios);
+  const even = ratios.filter((r) => Math.abs(r - med) <= med * 0.04).length / ratios.length;
+  const named = runs.filter((i) => MONO_FONT.test(i.font)).length / runs.length;
+  return named >= 0.8 || even >= 0.95 ? med : null;
+}
+
+function headingLike(t: string): boolean {
+  const s = t.trim().replace(/[:：]$/, '');
+  const letters = s.replace(/[^\p{L}]/gu, '');
+  return letters.length >= 4 && letters === letters.toUpperCase() && s.split(/\s+/).length <= 4;
+}
+
+function mergeInto(a: SrcLine, b: SrcLine, joiner: string): SrcLine {
+  const cells = [...a.cells];
+  const add = b.cells.join('  ') || b.text;
+  if (cells.length) cells[cells.length - 1] = cells[cells.length - 1]! + joiner + add; else cells.push(add);
+  const raw = cells.join('  ');
+  return { ...a, cells, text: a.bullet ? stripBullet(raw) : raw, xEnd: Math.max(a.xEnd, b.xEnd) };
+}
+
+/**
+ * Puts lines that a line break cut in two back together, before anything reads them:
+ * - a date range cut anywhere, in any font ("June 2023 - Prese" / "nt", "May 2019 - July" / "2021");
+ * - in a fixed-pitch file that wraps at a fixed column: a line that reaches that column goes on in the next line when
+ *   the next line starts at the left edge and is not a bullet or a heading ("weekly cal" / "ls."). The break was
+ *   inside a word when the line fills the column to its last character and the next line starts in the first one.
+ */
+export function joinWrappedLines(lines: SrcLine[], o: { pageWidth: number; pitch: number | null }): SrcLine[] {
+  const cols = new Map<number, { left: number; right: number; fixed: boolean }>();
+  const pitch = o.pitch;
+  if (pitch) {
+    for (const c of [0, 1, 2]) {
+      const ls = lines.filter((l) => l.column === c && l.xEnd > l.x);
+      if (!ls.length) continue;
+      const left = Math.min(...ls.map((l) => l.x));
+      const right = Math.max(...ls.map((l) => l.xEnd));
+      // A fixed wrap column: two or more lines end exactly at it, or the text runs to the right margin.
+      const atRight = ls.filter((l) => l.xEnd >= right - 0.5 * pitch).length;
+      cols.set(c, { left, right, fixed: atRight >= 2 || right >= o.pageWidth - left - 2 * pitch });
+    }
+  }
+  const out: SrcLine[] = [];
+  for (const line of lines) {
+    const prev = out[out.length - 1];
+    if (prev && prev.page === line.page && prev.column === line.column && line.gapAbove < 0.5 && line.text.trim()) {
+      const tail = prev.cells[prev.cells.length - 1] ?? prev.text;
+      const head = line.cells[0] ?? line.text;
+      const dj = dateWrapJoiner(tail, head);
+      if (dj !== null) { out[out.length - 1] = mergeInto(prev, line, dj); continue; }
+      const col = cols.get(line.column);
+      if (pitch && col?.fixed && prev.xEnd >= col.right - 1.5 * pitch && line.x <= col.left + 1.5 * pitch
+        && !line.bullet && !headingLike(line.text) && !headingLike(prev.text) && line.cells.length === 1
+        && !(/[.!?:]$/.test(prev.text.trim()) && /^\p{Lu}/u.test(line.text.trim()))) {
+        const inWord = prev.xEnd >= col.right - 0.5 * pitch && line.x <= col.left + 0.5 * pitch
+          && /[\p{L}\p{N}]$/u.test(tail) && /^[\p{L}\p{N}]/u.test(head);
+        out[out.length - 1] = mergeInto(prev, line, inWord ? '' : ' ');
+        continue;
+      }
+    }
+    out.push(line);
+  }
+  return out;
 }
 
 function pdfPageLinesInner(p: PdfPageInfo, rows: Row[]): Array<SrcLine & { _y?: number }> {

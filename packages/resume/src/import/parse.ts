@@ -93,6 +93,19 @@ function looksLikeName(t: string): boolean {
   return w.every((x) => /^[\p{Lu}][\p{L}'’.-]*$/u.test(x) || /^(?:de|da|del|van|von|der|den|la|le|di|du|bin|al)$/i.test(x));
 }
 
+/**
+ * A name set in capital letters on the page ("JORDAN A. REYES") is a style, not the spelling: it becomes "Jordan A.
+ * Reyes". A name with any small letter is kept exactly as written ("McKenzie", "de la Cruz").
+ */
+export function nameCase(name: string): string {
+  if (/\p{Ll}/u.test(name)) return name;
+  return name.split(/(\s+)/).map((w) => {
+    if (/^\s+$/.test(w) || /^\p{Lu}\.?$/u.test(w)) return w; // an initial stays as it is
+    if (/^(?:I{1,3}|IV|V|VI{0,3}|JR\.?|SR\.?)$/.test(w)) return /^(?:JR|SR)/.test(w) ? w[0] + w.slice(1).toLowerCase() : w;
+    return w.toLowerCase().replace(/(^|[-'’])(\p{Ll})/gu, (_m, sep: string, c: string) => sep + c.toUpperCase());
+  }).join('');
+}
+
 function parseContact(lines: SrcLine[]): Contact {
   const c: Contact = { name: null, email: null, phone: null, city: null, region: null, links: [], unread: [] };
   // Join a link that was broken over two lines ("https://github.com/jordan-" + "testwell-example").
@@ -202,7 +215,12 @@ function groupEntries(lines: SrcLine[], opts: { dated: boolean; right?: Map<numb
       return;
     }
     const dated = hasDateRange(t) || (opts.dated && !!findDateRange(t));
-    if (cur && cur.bullets.length === 0 && cur.head.length < 4 && !(dated && cur.hasDate)) {
+    // A line that holds only a piece of a date ("y 2023", "2021") belongs to the entry above it; it never starts an
+    // entry of its own (that entry would have no title and no employer and take the next bullets).
+    const datePiece = dated && cur !== null && cur.bullets.length === 0 && cur.head.length < 4 && isDatePiece(t);
+    // A dated entry with no bullets ends where the next entry's heading starts (a line with its own date just below).
+    const nextHeading = !!cur && cur.hasDate && !dated && isHeaderLike(t) && lookaheadDate(i) && !isDatePiece(t);
+    if (cur && cur.bullets.length === 0 && cur.head.length < 4 && (!(dated && cur.hasDate) || datePiece) && !nextHeading) {
       cur.head.push(line);
       if (dated) cur.hasDate = true;
       return;
@@ -219,6 +237,12 @@ function groupEntries(lines: SrcLine[], opts: { dated: boolean; right?: Map<numb
     entries.push(cur);
   });
   return { entries, orphans, drawnMarks };
+}
+
+/** True for a line with nothing but a date or a piece of one: at most 2 letters outside month names and "present". */
+function isDatePiece(t: string): boolean {
+  const rest = t.replace(/\b(?:jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|aug(?:ust)?|sept?(?:ember)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?|present|current|now|today|to|until)\b\.?/gi, ' ');
+  return (rest.match(/\p{L}/gu)?.length ?? 0) <= 2;
 }
 
 function joinWrapped(a: string, b: string): string {
@@ -325,10 +349,12 @@ function parseWorkEntry(e: Entry, index: number, warnings: string[]): WorkEntry 
   const extra = parts.filter(Boolean);
   const start = dr?.start ?? (dr && !dr.current ? dr.end : null);
   const end = dr?.current ? null : dr?.end ?? null;
+  // A field that could not be read stays empty, so the profile shows an empty box to fill in. A placeholder such as
+  // "(employer not read)" would be copied into every resume and letter as if it were a fact.
   return {
     id: stableId('w', company ?? '', title ?? '', start ?? '', String(index)),
-    company: company ?? extra.shift() ?? '(employer not read)',
-    title: title ?? extra.shift() ?? '(title not read)',
+    company: company ?? extra.shift() ?? '',
+    title: title ?? extra.shift() ?? '',
     employmentType: employmentType ?? (/\bintern(ship)?\b/i.test(title ?? '') ? 'internship' : null),
     location: loc.location,
     startDate: start,
@@ -358,10 +384,16 @@ function parseEducationEntry(e: Entry, index: number, warnings: string[]): Educa
     achievements.push(b);
   }
   rest = extractLocation(rest).rest;
-  const parts = splitParts(rest).flatMap((p) => p.split(/\s*,\s*(?=[A-Z])/));
   let school: string | null = null;
   let degree: string | null = null;
   let major: string | null = null;
+  // A labelled field ("Major: Management.", "Minor: Spanish") is read by its label, never copied with it.
+  const parts = splitParts(rest).flatMap((p) => p.split(/\s*,\s*(?=[A-Z])/)).filter((p) => {
+    const lab = /^(?:majors?|concentration|emphasis|field of study|specialization|specialisation)\s*[:\-]\s*(.+)$/i.exec(p);
+    if (lab) { if (!major) major = lab[1]!.replace(/[.;,]+$/, '').trim(); return false; }
+    if (/^minors?\s*[:\-]\s*\S/i.test(p)) { achievements.push(p.replace(/[.;,]+$/, '').trim()); return false; }
+    return true;
+  });
   for (const p of parts) {
     if (!school && /\b(?:University|College|Institute|School|Academy|Polytechnic|Universidad|Université)\b/.test(p)) { school = p; continue; }
     const d = findDegrees(p)[0];
@@ -376,7 +408,7 @@ function parseEducationEntry(e: Entry, index: number, warnings: string[]): Educa
       // "in" and "of" join a degree to its field only as whole words ("B.S. Information Technology" keeps "Information").
       const after = p.slice(de).replace(/^\s*(?:,|(?:in|of)\b)\s*/i, '').trim();
       const ofm = /^(Bachelor|Master|Associate|Doctor) of ([A-Z][a-z]+(?: [A-Z][a-z]+)?)(?: in (.+))?$/i.exec(p);
-      if (ofm) { degree = `${ofm[1]} of ${ofm[2]}`; major = ofm[3] ?? null; } else if (after) major = after;
+      if (ofm) { degree = `${ofm[1]} of ${ofm[2]}`; major = ofm[3] ?? major; } else if (after) major = after;
       continue;
     }
     if (!major && degree && /^[A-Z]/.test(p) && p.split(' ').length <= 6 && !/\d/.test(p)) { major = p; continue; }
@@ -386,6 +418,8 @@ function parseEducationEntry(e: Entry, index: number, warnings: string[]): Educa
     const alt = parts.find((p) => p !== school);
     if (alt) degree = alt;
   }
+  // A degree line that wrapped before its field ("Bachelor of Arts in" / "Communication") keeps no dangling word.
+  if (degree) degree = degree.replace(/\s+(?:in|of)$/i, '');
   if (!school) warnings.push(`Education entry ${index + 1}: the school name was not found in "${squash(all.join(' '))}".`);
   return {
     id: stableId('e', school ?? '', degree ?? '', String(index)),
@@ -603,7 +637,7 @@ export function parseLines(lines: SrcLine[], _opts: { source: 'pdf' | 'docx' | '
     extraSections,
   };
   if (contact.name) {
-    const parts = contact.name.split(/\s+/);
+    const parts = nameCase(contact.name).split(/\s+/);
     profile.personal.firstName = parts[0]!;
     if (parts.length > 1) profile.personal.lastName = parts[parts.length - 1]!;
     if (parts.length > 2) profile.personal.middleName = parts.slice(1, -1).join(' ');
