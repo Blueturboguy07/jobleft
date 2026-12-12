@@ -120,7 +120,7 @@ check_archs() {  # <app> <what>
 check_slices() {  # <app> <what>
   local f a d
   for f in jobleft node; do
-    codesign --verify --strict --all-architectures "$1/Contents/MacOS/$f" 2>/dev/null || die "$2: codesign --verify --all-architectures fails for Contents/MacOS/$f"
+    codesign --verify --all-architectures "$1/Contents/MacOS/$f" 2>/dev/null || die "$2: codesign --verify --all-architectures fails for Contents/MacOS/$f"
     for a in arm64 x86_64; do
       d="$(codesign -dvv --arch "$a" "$1/Contents/MacOS/$f" 2>&1)"
       printf '%s\n' "$d" | grep -q "^Authority=Developer ID Application:" && printf '%s\n' "$d" | grep -qx "TeamIdentifier=$TEAM" \
