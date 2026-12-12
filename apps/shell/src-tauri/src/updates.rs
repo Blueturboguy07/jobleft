@@ -261,7 +261,11 @@ fn ask_to_restart(app: &AppHandle, version: &str) {
     #[cfg(target_os = "macos")]
     if pending_install() && !can_replace_in_place() && crate::move_to_apps::needed() {
         ASKING.store(false, Ordering::SeqCst);
-        crate::move_to_apps::offer(app, crate::move_to_apps::update_ready_message(version), "Move to Applications", before_restart);
+        use crate::move_to_apps as m;
+        if !m::offer(app, m::update_ready_message(version), "Move to Applications", before_restart) {
+            // The move was offered already this start: plain words only.
+            tell(app, &m::update_ready_plain(version), false);
+        }
         return;
     }
     let (message, yes) = if cfg!(windows) {
@@ -291,9 +295,12 @@ fn ask_to_restart(app: &AppHandle, version: &str) {
                 if let Err(e) = restart_into_update(&handle) {
                     eprintln!("updates: {e}");
                     // jobleft: a read-only place gets plain words and the move, not the raw error (move_to_apps.rs).
-                    if crate::move_to_apps::is_read_only_error(&e) && crate::move_to_apps::needed() {
-                        crate::move_to_apps::offer(&handle, crate::move_to_apps::update_failed_message(), "Move to Applications", before_restart);
-                    } else if crate::move_to_apps::is_read_only_error(&e) {
+                    use crate::move_to_apps as m;
+                    if m::is_read_only_error(&e) && m::needed() {
+                        if !m::offer(&handle, m::update_failed_message(), "Move to Applications", before_restart) {
+                            tell(&handle, &m::update_failed_plain(), true);
+                        }
+                    } else if m::is_read_only_error(&e) {
                         tell(&handle, &format!("{APP_NAME} could not install the update, because its folder is read-only.\n\nDrag {APP_NAME} to the Applications folder in Finder, then open it from there."), true);
                     } else {
                         tell(&handle, &format!("{APP_NAME} could not install the update.\n\n{e}"), true);

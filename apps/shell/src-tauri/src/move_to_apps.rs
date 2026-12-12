@@ -4,7 +4,9 @@
 //! "Read-only file system (os error 30)" (blind test, Dec 12 2026). Owner decision of Dec 12 (same rule as cue).
 //!
 //! - Once per start, after the window opens: "Move to Applications" / "Not now".
-//! - The update question and a failed update say the same thing in plain words, with the same button (updates.rs).
+//! - The update question (when the update cannot install from here) and a failed update say the same thing in plain
+//!   words (updates.rs). The move button shows at most once per start: if the person said "Not now" already, they
+//!   only say to drag jobleft to Applications in Finder.
 //! - The move: the app (its original place, when macOS runs a translocated copy) is copied with ditto to
 //!   /Applications (~/Applications when this user cannot write /Applications); a jobleft that is there already is
 //!   replaced. The quarantine flag of the new copy is removed: the person opened this app already (Gatekeeper checked
@@ -92,6 +94,21 @@ pub fn update_ready_message(version: &str) -> String {
          Move jobleft to Applications? jobleft starts again from there and then offers the update again. Your \
          sign-in and your data stay as they are."
     )
+}
+
+/// The update question when the move was offered already this start: plain words, no button.
+pub fn update_ready_plain(version: &str) -> String {
+    format!(
+        "jobleft {version} is ready. jobleft can install it only from the Applications folder.\n\n\
+         Drag jobleft to the Applications folder in Finder, then open it from there."
+    )
+}
+
+/// After a failed update when the move was offered already this start.
+pub fn update_failed_plain() -> String {
+    "jobleft could not install the update, because it does not run from the Applications folder.\n\n\
+     Drag jobleft to the Applications folder in Finder, then open it from there."
+        .into()
 }
 
 /// After a failed update, in place of the raw error.
@@ -302,13 +319,11 @@ pub fn needed() -> bool {
     plan().is_some()
 }
 
-static OFFERED_AT_START: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+/// Set when the move was offered in this start (by the start question or an update question).
+static OFFERED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
-/// The question at start, once per start. Call after the window opens.
+/// The question at start. Call after the window opens.
 pub fn offer_at_start(app: &AppHandle, stop: Stop) {
-    if off() || OFFERED_AT_START.swap(true, std::sync::atomic::Ordering::SeqCst) {
-        return;
-    }
     let Some(plan) = plan() else { return };
     #[cfg(target_os = "macos")]
     let home = mac::home();
@@ -319,9 +334,13 @@ pub fn offer_at_start(app: &AppHandle, stop: Stop) {
     offer(app, start_message(&plan, home.as_deref()), yes, stop);
 }
 
-/// Shows `message` with "<yes>" / "Not now"; the yes moves jobleft and starts it again from Applications.
-pub fn offer(app: &AppHandle, message: String, yes: &str, stop: Stop) {
+/// Shows `message` with "<yes>" / "Not now"; the yes moves jobleft and starts it again from Applications. At most
+/// once per start: returns false (and shows nothing) when the move was offered already, or with JOBLEFT_NO_MOVE_PROMPT.
+pub fn offer(app: &AppHandle, message: String, yes: &str, stop: Stop) -> bool {
     use tauri_plugin_dialog::{DialogExt, MessageDialogButtons, MessageDialogKind};
+    if off() || OFFERED.swap(true, std::sync::atomic::Ordering::SeqCst) {
+        return false;
+    }
     let handle = app.clone();
     app.dialog()
         .message(message)
@@ -346,6 +365,7 @@ pub fn offer(app: &AppHandle, message: String, yes: &str, stop: Stop) {
                     .show(|_| {});
             }
         });
+    true
 }
 
 /// Copies jobleft to Applications, stops the local service, quits, and opens the new copy. Returns only on an error
@@ -424,6 +444,10 @@ mod tests {
         for m in [update_ready_message("0.1.13"), update_failed_message()] {
             assert!(m.contains("Move jobleft to Applications?"), "{m}");
             assert!(!m.contains("os error") && !m.contains("Read-only"), "{m}");
+        }
+        for m in [update_ready_plain("0.1.13"), update_failed_plain()] {
+            assert!(m.contains("Drag jobleft to the Applications folder in Finder"), "{m}");
+            assert!(!m.contains("?") && !m.contains("os error") && !m.contains("Read-only"), "{m}");
         }
         assert!(update_ready_message("0.1.13").starts_with("jobleft 0.1.13 is ready."));
     }
