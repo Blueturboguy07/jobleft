@@ -308,3 +308,23 @@ export function changeName(c: { field: string; before: string; after: string }):
 export function secureStoreText(userAgent: string = typeof navigator === 'undefined' ? '' : navigator.userAgent): string {
   return /Mac|iPhone|iPad/.test(userAgent) ? 'the macOS Keychain' : 'an encrypted file in the data folder';
 }
+
+const MONTHS = ['jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep', 'oct', 'nov', 'dec'];
+
+/**
+ * A month the person typed, as YYYY-MM: "2023-05", "202305", "2023/5", "05/2023", "5-2023", "May 2023", "may, 2023".
+ * '' gives null (no date); text that is not a month gives undefined. Blind test r2: in the Mac app the month box is a
+ * text box, and "2023-05", "202305" and "May 2023" all left it empty.
+ */
+export function parseMonthText(text: string): string | null | undefined {
+  const t = text.trim().toLowerCase().replace(/[.,]/g, ' ').replace(/\s+/g, ' ');
+  if (!t) return null;
+  const ok = (y: number, m: number) => (y >= 1900 && y <= 2100 && m >= 1 && m <= 12 ? `${y}-${String(m).padStart(2, '0')}` : undefined);
+  let x = /^(\d{4})\s*[-/ ]?\s*(\d{1,2})$/.exec(t);
+  if (x) return ok(Number(x[1]), Number(x[2]));
+  x = /^(\d{1,2})\s*[-/ ]\s*(\d{4})$/.exec(t);
+  if (x) return ok(Number(x[2]), Number(x[1]));
+  x = /^([a-z]+)\s*(?:-|\/)?\s*(\d{4})$/.exec(t);
+  if (x) { const m = MONTHS.indexOf(x[1]!.slice(0, 3)); return m >= 0 && (x[1]!.length === 3 || 'january february march april may june july august september october november december sept'.split(' ').includes(x[1]!)) ? ok(Number(x[2]), m + 1) : undefined; }
+  return undefined;
+}
