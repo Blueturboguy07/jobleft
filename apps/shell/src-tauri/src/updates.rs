@@ -263,8 +263,9 @@ fn ask_to_restart(app: &AppHandle, version: &str) {
         ASKING.store(false, Ordering::SeqCst);
         use crate::move_to_apps as m;
         if !m::offer(app, m::update_ready_message(version), "Move to Applications", before_restart) {
-            // The move was offered already this start: plain words only.
-            tell(app, &m::update_ready_plain(version), false);
+            // The move was offered already this start: plain words only, after the move question (not on top of it).
+            let (handle, text) = (app.clone(), m::update_ready_plain(version));
+            m::after_question(move || tell(&handle, &text, false));
         }
         return;
     }
@@ -298,7 +299,8 @@ fn ask_to_restart(app: &AppHandle, version: &str) {
                     use crate::move_to_apps as m;
                     if m::is_read_only_error(&e) && m::needed() {
                         if !m::offer(&handle, m::update_failed_message(), "Move to Applications", before_restart) {
-                            tell(&handle, &m::update_failed_plain(), true);
+                            let handle = handle.clone();
+                            m::after_question(move || tell(&handle, &m::update_failed_plain(), true));
                         }
                     } else if m::is_read_only_error(&e) {
                         tell(&handle, &format!("{APP_NAME} could not install the update, because its folder is read-only.\n\nDrag {APP_NAME} to the Applications folder in Finder, then open it from there."), true);
