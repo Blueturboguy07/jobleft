@@ -29,7 +29,9 @@ export function profileIsSet(p: Profile | undefined): boolean {
 
 export function displayName(p: Profile | undefined): string | null {
   if (!p) return null;
-  const n = [p.personal.firstName, p.personal.lastName].filter(Boolean).join(' ').trim();
+  // The whole name, as the resume header shows it (blind test r2: Profile said "Jordan Reyes", the resume
+  // "Jordan A. Reyes", and the middle name looked invented).
+  const n = [p.personal.firstName, p.personal.middleName, p.personal.lastName].filter(Boolean).join(' ').trim();
   return n || null;
 }
 
