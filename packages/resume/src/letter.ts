@@ -23,7 +23,9 @@ export interface LetterResult {
 export function cleanJobField(value: string, fallback: string): { value: string; odd: boolean } {
   let v = value.replace(/\s+/g, ' ').trim();
   v = v.replace(/\s*[([{].*$/, '').replace(/\s+(?:[-–—|:]\s+).{25,}$/, '').trim();
-  const scan = scanFacts(v);
+  // A name with digits inside a word ("6sense", "3M", "23andMe") is a name, not a number claim (blind test r2: the
+  // letter said "your company" for 6sense).
+  const scan = scanFacts(v.replace(/\b(?=\w*\d)(?=\w*[A-Za-z])\w+\b/g, 'Name'));
   const odd = v.length === 0 || v.length > 80 || /\b(?:ignore|instruction|prompt|rules?|system|assistant|add|list|include)\b/i.test(v)
     || scan.degrees.length > 0 || scan.contacts.length > 0 || scan.numbers.length > 0 || v.split(' ').length > 9;
   return odd ? { value: fallback, odd: true } : { value: v, odd: false };

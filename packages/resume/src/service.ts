@@ -124,6 +124,33 @@ export class ResumeService {
     return next;
   }
 
+  /**
+   * True for an uploaded resume whose facts the profile took (the profile holds jobs or schools with the same entry
+   * ids as the file read) and whose sections the person never edited. The profile then holds the person's own
+   * corrections of what the file reader got wrong, so tailoring starts from the profile (blind test r2: a tailored
+   * resume kept the reader's broken entries after the person fixed them in the profile). The upload itself is never
+   * rewritten (JL-resume-1); "Update from my profile" does that only when the person asks.
+   */
+  #adoptedUnedited(r: Row, doc: ResumeDocument, profile: Profile): boolean {
+    if (r.kind !== 'base' || r.snapshot_source !== 'import' || !r.proposed_profile_json) return false;
+    const proposed = JSON.parse(r.proposed_profile_json) as ProfileInput;
+    const ids = new Set([...proposed.work.map((w) => w.id), ...proposed.education.map((e) => e.id)]);
+    if (!ids.size || ![...profile.work, ...profile.education].some((x) => ids.has(x.id))) return false;
+    const was = documentFromProfile(asProfile(proposed));
+    return JSON.stringify(was.sections) === JSON.stringify(doc.sections);
+  }
+
+  /** The profile's version of a base resume differs from what it shows, and the profile took this file's facts. */
+  #profileDiffers(r: Row, doc: ResumeDocument): boolean {
+    if (r.kind !== 'base' || r.snapshot_source !== 'import' || !r.proposed_profile_json) return false;
+    const profile = this.#profile();
+    if (profileIsEmpty(profile) || profileHasNoFacts(profile)) return false;
+    const proposed = JSON.parse(r.proposed_profile_json) as ProfileInput;
+    const ids = new Set([...proposed.work.map((w) => w.id), ...proposed.education.map((e) => e.id)]);
+    if (!ids.size || ![...profile.work, ...profile.education].some((x) => ids.has(x.id))) return false;
+    return JSON.stringify(documentFromProfile(profile).sections) !== JSON.stringify(doc.sections);
+  }
+
   /** True for a resume built from the profile whose sections are still exactly what the profile gave it. */
   #followsProfile(r: Row, doc: ResumeDocument): boolean {
     if (r.kind !== 'base' || r.file_json || r.snapshot_source !== 'profile' || !r.snapshot_json) return false;
@@ -132,10 +159,12 @@ export class ResumeService {
   }
 
   #toResume(r: Row, doc?: ResumeDocument): Resume {
+    const d = doc ?? this.#synced(r);
     return {
       id: r.id, name: r.name, targetTitle: r.target_title, isPrimary: !!r.is_primary, kind: r.kind, baseResumeId: r.base_resume_id,
-      jobId: r.job_id, version: r.version, file: parse(r.file_json), document: doc ?? this.#synced(r), importReport: parse(r.import_report_json),
+      jobId: r.job_id, version: r.version, file: parse(r.file_json), document: d, importReport: parse(r.import_report_json),
       atsReport: parse(r.ats_report_json), createdAt: r.created_at, updatedAt: r.updated_at,
+      ...(r.kind === 'base' && r.file_json ? { profileDiffers: this.#profileDiffers(r, d) } : {}),
     };
   }
 
@@ -212,9 +241,18 @@ export class ResumeService {
     return r ? this.#toResume(r) : null;
   }
 
-  update(id: string, patch: { name?: string; targetTitle?: string | null; isPrimary?: boolean; document?: ResumeDocument }): Resume {
+  update(id: string, patch: { name?: string; targetTitle?: string | null; isPrimary?: boolean; document?: ResumeDocument; fromProfile?: boolean }): Resume {
     const r = this.#mustRow(id);
     const now = this.#iso();
+    if (patch.fromProfile) {
+      // "Update this resume from my profile": the person asks to replace the sections with the profile's facts (the
+      // corrections they made after the file was read). Only a base resume, only on request (JL-resume-1).
+      if (r.kind !== 'base') throw new ResumeError('bad_request', 'Only a base resume can be updated from your profile. Tailor it again instead.');
+      const profile = this.#profile();
+      if (profileIsEmpty(profile) || profileHasNoFacts(profile)) throw new ResumeError('needs_profile', 'Your profile has no jobs, schools, projects or skills yet. Nothing was changed.');
+      const doc = documentFromProfile(profile);
+      this.#o.db.prepare('UPDATE resumes SET document_json = ?, ats_report_json = NULL, updated_at = ? WHERE id = ?').run(JSON.stringify(doc), now, id);
+    }
     if (patch.name !== undefined) {
       if (!patch.name.trim()) throw new ResumeError('bad_request', 'The name cannot be empty.');
       this.#o.db.prepare('UPDATE resumes SET name = ?, updated_at = ? WHERE id = ?').run(patch.name.trim().slice(0, 200), now, id);
@@ -286,7 +324,10 @@ export class ResumeService {
     // Checked before any AI call, so an empty profile never costs anything (JL-resume-19).
     if (profileHasNoFacts(profile)) throw new ResumeError('needs_profile', 'Your profile has no jobs, schools, projects or skills yet, so tailoring has no true facts to use. Fill in your profile first. Nothing was sent or charged.');
     const job = this.#job(jobId);
-    const base = this.#synced(r);
+    const shown = this.#synced(r);
+    // An upload the profile took its facts from, never edited here: start from the profile, which holds the person's
+    // corrections of the file read (the upload itself stays as it is).
+    const base = this.#adoptedUnedited(r, shown, profile) ? { ...documentFromProfile(profile), header: shown.header } : shown;
     const ai = opts.useAi === false ? null : this.#ai();
     const proposalId = `tp_${randomUUID()}`;
     const draft = await draftTailoring({ profile, job, base, resumeId, skills: this.#o.skills, ai, instruction: opts.instruction ?? null, proposalId });
@@ -399,7 +440,7 @@ export class ResumeService {
   /** Grades the PDF the resume exports to now, so the grade follows the text in the editor (JL-resume-15). */
   async atsCheck(resumeId: string): Promise<AtsReport> {
     const file = await this.export(resumeId, 'pdf');
-    const rep = await atsCheckPdf(file.bytes);
+    const rep = await atsCheckPdf(file.bytes, { document: this.#doc(resumeId).doc });
     this.#o.db.prepare('UPDATE resumes SET ats_report_json = ? WHERE id = ?').run(JSON.stringify(rep), resumeId);
     return rep;
   }

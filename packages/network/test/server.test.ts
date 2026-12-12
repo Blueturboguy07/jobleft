@@ -155,7 +155,7 @@ test('O8 end to end: the mock logs one contact\'s facts only; a remote provider 
     await fetch(`${publik.origin}/__admin/balance`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{"usd":0}' });
     const broke = await api('POST', `/api/v1/network/contacts/${devon.id}/draft`, { variant: 'short' });
     assert.equal(broke.status, 402);
-    assert.match(broke.body.error.message, /balance ran out/);
+    assert.match(broke.body.error.message, /balance is too low/);
     assert.ok(broke.body.error.link.url.startsWith('http://127.0.0.1'));
   });
 });

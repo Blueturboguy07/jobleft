@@ -336,7 +336,7 @@ Record names in backticks are schemas in `packages/contracts/schemas/`.
 | `importResume` | POST | `/api/v1/resumes/import` | launch | resume | — | raw: application/pdf, application/vnd.openxmlformats-officedocument.wordprocessingml.document | `{ resume, proposedProfile }` | Upload a PDF or Word resume; returns it and a proposed profile to confirm |
 | `createResume` | POST | `/api/v1/resumes` | launch | resume | — | `{ name, targetTitle? }` | `Resume` | Create a base resume from the profile |
 | `getResume` | GET | `/api/v1/resumes/:resumeId` | launch | resume | — | — | `Resume` | One resume |
-| `updateResume` | PATCH | `/api/v1/resumes/:resumeId` | launch | resume | — | `{ name?, targetTitle?, isPrimary?, document? }` | `Resume` | Rename, set target title, make primary, edit the document |
+| `updateResume` | PATCH | `/api/v1/resumes/:resumeId` | launch | resume | — | `{ name?, targetTitle?, isPrimary?, document?, fromProfile? }` | `Resume` | Rename, set target title, make primary, edit the document, or update it from the profile (fromProfile) |
 | `deleteResume` | DELETE | `/api/v1/resumes/:resumeId` | launch | resume | `{ withVersions? }` | — | `{ deleted }` | Delete a resume; a base with versions needs withVersions=true (else 409) |
 | `tailorResume` | POST | `/api/v1/resumes/:resumeId/tailor` | launch | resume | — | `{ jobId }` | `TailorProposal` | Draft a tailored version for a job (nothing saved yet) |
 | `acceptTailoring` | POST | `/api/v1/resumes/:resumeId/versions` | launch | resume | — | `{ proposalId, acceptChangeIds }` | `Resume` | Save a tailored version with the accepted changes |
@@ -967,7 +967,7 @@ routes `getAiSettings`, `putAiSettings`, `setAiKey`, `deleteAiKey`, `checkAi`, `
 ```ts
 export { AiError, asAiError, isAiError, toApiError, type AiErrorCode } from './errors.ts';
 export type { AiChunk, AiClient, AiCompletion, AiMessage, AiRequest, AiTool, AiToolCall, JsonRequest, ProviderDriver, } from './types.ts';
-export { PUBLIK_APP_SLUG, PUBLIK_DEFAULT_BASE_URL, PUBLIK_DEFAULT_MODEL, PUBLIK_DISCLOSURE, PUBLIK_DISCLOSURE_VERSION, PUBLIK_JUSTIFICATION, PUBLIK_TIERS, PublikClient, dailyResetFrom, nextUtcMidnight, publikDailyLimitText, type PublikClientOptions, } from './publik.ts';
+export { memoryPublikSignIn, PUBLIK_DEFAULT_BASE_URL, PUBLIK_DEFAULT_MODEL, PUBLIK_DISCLOSURE, PUBLIK_DISCLOSURE_VERSION, PUBLIK_JUSTIFICATION, PUBLIK_TIERS, PublikClient, WALLET_STALE_MS, dailyResetFrom, nextUtcMidnight, publikDailyLimitText, type PublikClientOptions, type PublikSignIn, type PublikSignInCredential, } from './publik.ts';
 export { AiEngine, CHECK_BUDGET_MS, NO_PROVIDER_MESSAGE, type AiEngineOptions } from './engine.ts';
 export { defaultAiSettings, fileKvStore, kvSettingsStore, memoryKvStore, METERED_PRICES_PER_1000_MICROS, type AiSettingsStore, type KvStore, } from './state.ts';
 export { encryptedFileSecretStore, keychainSecretStore, memorySecretStore, osSecretStore } from './secrets.ts';
@@ -978,7 +978,7 @@ export { isLoopbackHost, LOCAL_DEFAULT_URLS, normalizeBaseUrl, VENDOR_BASE_URLS 
 export { thinkOption } from './providers/ollama.ts';
 export { chatEvents, createAiRouteHandlers, type AiRouteHandlers, type RouteResult } from './routes.ts';
 export { createLocalEmbedder, WordPieceTokenizer, type LocalEmbedderOptions } from './embedder.ts';
-export { createEngineFromEnv, resolveHome } from './setup.ts';
+export { createEngineFromEnv, envPublikSignIn, resolveHome } from './setup.ts';
 ```
 <!-- END GENERATED: sig:packages/ai-engine -->
 

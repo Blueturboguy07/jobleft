@@ -12,6 +12,10 @@ The code is a copy of the publik template (GSpot, `src-tauri/src/updates.rs`) wi
   silent in the background check, and a manual check shows it as an error.
 - The app checks 10 s after launch and then once a day. "Check for Updates…" in the menu bar menu checks at once.
   `PUBLIK_NO_AUTO_UPDATE=1` turns off the automatic checks (the CI workflows set it).
+- macOS: one universal `jobleft.app` (Apple silicon and Intel, from 0.1.12 on). `latest.json` names its update bundle
+  (`jobleft_<version>_universal.app.tar.gz`) for both `darwin-aarch64` and `darwin-x86_64`, with the same signature, so
+  Apple silicon copies and Intel copies update from one file. The feed tools refuse a macOS entry whose file is built
+  for the other processor (`_aarch64` for `darwin-x86_64`, `_x64` for `darwin-aarch64`).
 - macOS: the app downloads the new `jobleft.app`, verifies it, and asks "Install and Restart" or "Later". On the yes,
   it puts the new app in place of the old one, stops the local service and restarts. If the user cannot write to the
   app's folder, macOS asks for an admin password after the yes.
@@ -60,17 +64,24 @@ That one command does the whole release for macOS and Windows, and stops before 
    `main` (never forced). `PUBLIK_RELEASE_TRAILER` adds a trailer line to that commit.
 3. Makes a DRAFT release on that commit.
 4. Runs `publik-build.yml` on that commit and waits for it (a run that fails only in its test steps is run again, up to
-   3 runs). `ci.yml` must be green on the commit.
+   3 runs). `ci.yml` must be green on the commit. The macOS app of that run is universal: the shell and the Node sidecar
+   are arm64 + x86_64 files, and onnxruntime-node has a darwin/arm64 and a darwin/x64 folder. The run checks every
+   Mach-O (`apps/shell/scripts/check-macos-archs.sh`) and runs the ONNX check and the publik self-test for each half
+   (the Intel half under Rosetta).
 5. Windows: puts the installer and its `.sig` from that run on the draft, after it checks them with the app's public key.
-6. macOS: signs the app from that run on this Mac (inner binaries first, hardened runtime, `Entitlements.plist`),
-   notarizes and staples it, makes the dmg (signed, notarized, stapled) and the update bundle (`.app.tar.gz` + `.sig`,
-   signed with the update key from the keychain): `apps/shell/scripts/build-macos.sh --app`. Puts them on the draft.
+6. macOS: signs the app from that run on this Mac (inner binaries first, every architecture, hardened runtime,
+   `Entitlements.plist`), notarizes and staples it, makes the dmg (signed, notarized, stapled) and the update bundle
+   (`.app.tar.gz` + `.sig`, signed with the update key from the keychain): `apps/shell/scripts/build-macos.sh --app`.
+   Puts `jobleft_<version>_universal.dmg`, `jobleft_<version>_universal.app.tar.gz` and its `.sig` on the draft.
 7. Downloads every file back from the draft and checks it: the sha256 against GitHub's digest; the update signatures
    with the app's public key and version; the Info.plist and installer versions; codesign, spctl ("Notarized
-   Developer ID") and stapler for the dmg and both copies of the app; one designated requirement; the publik app token
-   as in the last release. Then it writes `latest.json` (absolute GitHub URLs), signs it (`latest.json.sig`), writes
-   `SHA256SUMS.txt`, uploads them, downloads them back and checks them again.
-8. Runs `clean-mac-check.yml` on the draft.
+   Developer ID") and stapler for the dmg and both copies of the app; `lipo` (the shell and the Node sidecar are
+   x86_64 + arm64, every Mach-O runs on both) and the Developer ID signature of both architectures; one designated
+   requirement; the publik app token as in the last release. Then it writes `latest.json` (absolute GitHub URLs;
+   `darwin-aarch64`, `darwin-x86_64` and `windows-x86_64`), signs it (`latest.json.sig`), writes `SHA256SUMS.txt`,
+   uploads them, downloads them back and checks them again.
+8. Runs `clean-mac-check.yml` on the draft: a clean Apple silicon runner (`macos-15`) and a clean Intel runner
+   (`macos-15-intel`) each download the dmg with quarantine on and open the app.
 9. Publishes. Then it checks that the tag is on the release commit, every asset URL answers, the public `latest.json`
    is byte for byte the checked one, and the `windows` workflow that publishing starts leaves every asset as it was.
 
@@ -83,7 +94,20 @@ Installed copies update when publik approves the release at its next intake and 
 the live proof (below) from the previous release to the new one.
 
 `publik-build.yml` makes the unsigned macOS app without an update bundle: an update bundle of that app must never ship.
-Its Windows installer comes with its `.sig`. `scripts/publik-release.sh` signs that app with the Developer ID and
+Its Windows installer comes with its `.sig`.
+
+### Windows code signing
+
+`publik-build.yml` (every run) and `windows.yml` (a run that attaches to a release) sign the Windows build with Azure
+Artifact Signing when the repo has all six secrets of Iris's release workflow: `AZURE_CLIENT_ID`,
+`AZURE_CLIENT_SECRET`, `AZURE_TENANT_ID`, `AZURE_SIGNING_ENDPOINT`, `AZURE_SIGNING_ACCOUNT`, `AZURE_SIGNING_PROFILE`.
+`apps/shell/scripts/windows-sign-setup.ps1` installs `trusted-signing-cli` (the tool Iris uses) and gives `tauri build`
+a `bundle.windows.signCommand`. Tauri then signs `jobleft.exe`, the uninstaller, the NSIS plugins, every bundled
+`.exe`/`.dll` without a signature (`node.exe` keeps the Node.js signature) and the installer, and only then writes the
+updater signature, so the `.sig` covers the signed installer. The build step checks the `.sig` over those bytes, and
+`apps/shell/scripts/windows-sign-check.ps1` checks the Authenticode signatures after the silent install. Without the
+secrets, the setup step says so, the check is skipped, and the build is the same as before (not code-signed).
+`scripts/publik-release.sh` writes "Code-signed" in the release notes only when that check passed in its run. `scripts/publik-release.sh` signs that app with the Developer ID and
 packs the update bundle only after stapling (`apps/shell/scripts/updater-pack-macos.sh`).
 
 `tauri build` without the key fails when `createUpdaterArtifacts` is on. For a local build without the key, add

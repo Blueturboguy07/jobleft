@@ -171,6 +171,8 @@ export function Onboarding() {
     await keep(closedState(status.current, how), true);
     if (how === 'done' || !getFeed().initialized) setFeed({ filter: filterFromProfile(saved), initialized: true, savedId: null });
     navigate(goto, { replace: true, force: true });
+    // Blind test r2: setup ended on the balance screen with no word that it was done.
+    if (how === 'done') ui.message?.success('Setup is done. You can change your answers on the Profile screen.');
   };
   const finish = (goto: string) => leave(goto, 'done');
   const skip = () => leave('jobs', 'skipped');
@@ -257,7 +259,7 @@ export function Onboarding() {
               description={[...imported.report.warnings].join(' ') || undefined} />
             {(imported.report.unreadSections.length > 0) && <Alert type="info" showIcon message={`Kept aside, not mapped: ${imported.report.unreadSections.join(', ')}`} />}
             <div className="jl-factbox" role="group" aria-label="What jobleft read">
-              <strong>{[imported.proposed.personal.firstName, imported.proposed.personal.lastName].filter(Boolean).join(' ') || 'No name found'}</strong>
+              <strong>{[imported.proposed.personal.firstName, imported.proposed.personal.middleName, imported.proposed.personal.lastName].filter(Boolean).join(' ') || 'No name found'}</strong>
               <div className="jl-small jl-muted">{[imported.proposed.personal.email, imported.proposed.personal.phone, [imported.proposed.personal.city, imported.proposed.personal.region].filter(Boolean).join(', ')].filter(Boolean).join(' · ') || 'No contact details found'}</div>
               <ul style={{ margin: '6px 0 0', paddingLeft: 18 }}>
                 {imported.proposed.work.map((w) => <li key={w.id}>{w.title || 'No title'} at {w.company || 'no employer found'}, {yearMonthText(w.startDate) ?? 'no start date'} to {w.current ? 'now' : (yearMonthText(w.endDate) ?? 'no end date')}</li>)}
@@ -287,9 +289,9 @@ export function Onboarding() {
     (
       <Space direction="vertical" size={14} style={{ width: '100%' }} key="5">
         <h2 className="jl-display" style={{ fontSize: 28 }}>{PUBLIK_FIRST.title}</h2>
-        <p style={{ margin: 0 }}>No key needed. AI tailors your resume and letters, drafts messages and answers questions. You pay per use from your publik balance, about 2% of what other job-search apps charge each month. Linking your publik account gives $0.05 of free use, once.</p>
+        <p style={{ margin: 0 }}>No key needed. AI tailors your resume and letters, drafts messages and answers questions. You pay per use from your publik balance, about 2% of what other job-search apps charge each month.</p>
         <Button type="primary" shape="round" size="large" className="jl-accent-btn" style={{ alignSelf: 'flex-start' }} disabled={!!leaving} loading={leaving === CONNECT_ROUTE} onClick={() => { void finish(CONNECT_ROUTE); }}>Continue with publik</Button>
-        <p className="jl-small jl-muted" style={{ margin: 0 }}>You read the terms and connect on the next screen. AI is optional: search, filters, match scores and the tracker work without it.</p>
+        <p className="jl-small jl-muted" style={{ margin: 0 }}>The next screen shows your publik balance. AI is optional: search, filters, match scores and the tracker work without it.</p>
         <div style={{ borderTop: '1px solid var(--jl-line)', paddingTop: 12, display: 'flex', flexDirection: 'column', gap: 4 }}>
           <span className="jl-small jl-muted">Or use another provider</span>
           <div className="jl-row jl-wrap" style={{ gap: 4 }}>

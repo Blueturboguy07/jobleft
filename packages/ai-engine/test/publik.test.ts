@@ -53,7 +53,7 @@ test('balance too low: one plain message, exactly one link, no retry, works agai
     let err: AiError | null = null;
     try { await collect(engine.client().chat({ messages: [{ role: 'user', content: 'my typed message' }] })); } catch (e) { err = e as AiError; }
     assert.equal(err?.code, 'insufficient_balance');
-    assert.match(err!.message, /balance ran out \(\$0\.00 left\)/);
+    assert.match(err!.message, /balance is too low for this step \(\$0\.00 left\)/);
     assert.doesNotMatch(err!.message, /credit|402|quota/i);
     const api = toApiError(err);
     assert.equal(api.status, 402);
@@ -295,4 +295,21 @@ test('a step that asks for little thinking sends reasoning_effort to publik, and
     assert.equal(withEffort.max_tokens, 4000);
     assert.equal('reasoning_effort' in without, false, 'a step that does not ask sends nothing: publik keeps its own default');
   });
+});
+
+test('blind test r2: after Sign in with publik stores "publik", a provider the person never chose is publik; a chosen or cleared one stays', () => {
+  const cred = { key: 'pk_test_stand_in', baseUrl: 'http://127.0.0.1:9/api/v1', installId: 'i-1', claimUrl: null };
+  const fresh = makeEngine();
+  assert.equal(fresh.engine.settings().provider, null, 'not signed in: no provider');
+  fresh.signIn.current = { ...cred, choice: 'publik' };
+  const s = fresh.engine.settings();
+  assert.equal(s.provider, 'publik');
+  assert.match(s.model ?? '', /^publik-/);
+  // The person clears the provider: it stays cleared.
+  fresh.engine.clearProvider();
+  assert.equal(fresh.engine.settings().provider, null);
+  // "Use my own key" at the gate: no publik default.
+  const own = makeEngine();
+  own.signIn.current = { ...cred, choice: 'own_key' };
+  assert.equal(own.engine.settings().provider, null);
 });

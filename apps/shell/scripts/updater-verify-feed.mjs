@@ -9,8 +9,10 @@
 //
 // For every platform of the feed: the url is the absolute https --base-url + a file name; that file is in --dir; the
 // signature in the feed is byte for byte the file's .sig next to it; it verifies (minisign Ed25519) with the public
-// key in tauri.conf.json; and its trusted comment names the feed's version and the file. With --feed-sig, the feed's
-// own signature must verify with the same key and name the same version. Any failure: exit 1.
+// key in tauri.conf.json; and its trusted comment names the feed's version and the file. A macOS entry names an update
+// bundle built for its processor: darwin-aarch64 an _aarch64 or _universal .app.tar.gz, darwin-x86_64 an _x64 or
+// _universal one (jobleft ships one universal app for both). With --feed-sig, the feed's own signature must verify
+// with the same key and name the same version. Any failure: exit 1.
 import { createHash, createPublicKey, verify } from "node:crypto";
 import { existsSync, readFileSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
@@ -44,6 +46,8 @@ for (const target of platforms) {
   if (typeof url !== "string" || !url.startsWith(base)) die(`${target}: url ${url} is not under ${base}`);
   const name = decodeURIComponent(url.slice(base.length));
   if (!name || name.includes("/")) die(`${target}: url ${url} does not name one file`);
+  const archProblem = darwinArchProblem(target, name);
+  if (archProblem) die(archProblem);
   const file = join(opt.dir, name);
   if (!existsSync(file)) die(`${target}: ${name} is not in ${opt.dir}`);
   const sigFile = readFileSync(`${file}.sig`, "utf8").trim();
@@ -61,6 +65,14 @@ if (opt["feed-sig"]) {
 console.log(`ok  feed version ${feed.version}, ${platforms.length} platform(s), pub_date ${feed.pub_date}`);
 
 function die(msg) { console.error(`updater-verify-feed: ${msg}`); process.exit(1); }
+// The same rule as apps/shell/scripts/updater-latest-json.mjs.
+function darwinArchProblem(target, name) {
+  const m = /^darwin-(aarch64|x86_64)\b/.exec(target);
+  if (!m) return null;
+  const arch = m[1] === "aarch64" ? "aarch64" : "x64";
+  if (new RegExp(`_(${arch}|universal)\\.app\\.tar\\.gz$`).test(name)) return null;
+  return `${target}: ${name} is not an _${arch} or _universal .app.tar.gz (an update bundle for another processor)`;
+}
 function b64(s) { return Buffer.from(s.trim(), "base64"); }
 
 // The same minisign rules as apps/shell/scripts/updater-latest-json.mjs (and the updater plugin).

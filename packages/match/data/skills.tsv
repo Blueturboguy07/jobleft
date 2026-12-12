@@ -317,7 +317,7 @@ event_planning | Event planning | skill | marketing,hospitality,admin | event pl
 ecommerce_ops | E-commerce operations | skill | marketing,retail | e-commerce, ecommerce, online store management, amazon seller central, marketplace management |
 technical_writing | Technical writing | skill | software,engineering,marketing | technical writing, technical documentation, api documentation, writing documentation |
 # ---------- customer support and IT support
-zendesk | Zendesk | tool | support,it | zendesk | freshdesk, servicenow
+zendesk | Zendesk | tool | support,it | zendesk | freshdesk, servicenow, crm
 freshdesk | Freshdesk | tool | support | freshdesk | zendesk
 servicenow | ServiceNow | tool | it,support | servicenow, service now | zendesk
 ticketing | Ticketing systems | skill | support,it | ticketing system, ticketing systems, ticketing tools, help desk software, ticket management |

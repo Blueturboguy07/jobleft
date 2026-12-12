@@ -5,10 +5,19 @@
 //                                to .js on the way (esbuild, file by file, same tree): Node never strips types
 //                                inside node_modules, and workers and import.meta.url paths stay valid.
 //   src-tauri/resources/ui/      the built UI (apps/ui/dist)
-//   src-tauri/binaries/node-<target>  the Node 24 runtime (put there by hand or by scripts/fetch-node.sh; verified
+//   src-tauri/binaries/node-<target>  the Node 24 runtime (put there by hand or by scripts/fetch-node.mjs; verified
 //                                against nodejs.org's SHASUMS256.txt)
-// Usage: node apps/shell/scripts/pack.ts [--target darwin-arm64|win-x64]   (run from the repository root; safe to run again)
-import { cpSync, existsSync, mkdirSync, readFileSync, readdirSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs';
+// Usage: node apps/shell/scripts/pack.ts [--target darwin-arm64|darwin-universal|win-x64]
+//   (run from the repository root; safe to run again)
+// darwin-universal (the universal macOS app, Apple silicon + Intel): the ONNX Runtime binaries for darwin/arm64 AND
+//   darwin/x64 stay. Microsoft ships no macOS x86_64 ONNX Runtime after 1.23.2 (npm and the GitHub release files), so
+//   darwin/x64 comes from the onnxruntime-node 1.23.2 package (pinned sha512 below). Its native binding takes the
+//   same calls as the 1.30 JavaScript (1.30 adds a third argument to initOrtOnce, which the 1.23.2 binding ignores).
+//   apps/shell/scripts/check-onnx.mjs proves it runs (publik-build.yml runs it for both architectures).
+import { createHash } from 'node:crypto';
+import { execFileSync } from 'node:child_process';
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { createRequire } from 'node:module';
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -25,7 +34,15 @@ const { transformSync } = (await import(pathToFileURL(esbuildMain).href)) as { t
 const relinkSpecifiers = (code: string) => code.replace(/(['"])(\.{1,2}\/[^'"\n]+?)\.ts\1/g, '$1$2.js$1');
 const argTarget = process.argv.indexOf('--target') >= 0 ? process.argv[process.argv.indexOf('--target') + 1] : null;
 const TARGET = argTarget ?? (process.platform === 'win32' ? 'win-x64' : 'darwin-arm64');
-const ONNX = { 'darwin-arm64': ['darwin', 'arm64'], 'win-x64': ['win32', 'x64'] }[TARGET] ?? ['darwin', 'arm64'];
+/** The ONNX Runtime binaries that stay: [platform, architectures]. */
+const ONNX = ({ 'darwin-arm64': ['darwin', ['arm64']], 'darwin-universal': ['darwin', ['arm64', 'x64']], 'win-x64': ['win32', ['x64']] } as Record<string, [string, string[]]>)[TARGET];
+if (!ONNX) throw new Error(`unknown target ${TARGET} (darwin-arm64, darwin-universal or win-x64)`);
+/** The last onnxruntime-node with macOS x86_64 binaries; only its bin/napi-v6/darwin/x64 folder is used. */
+const ORT_DARWIN_X64 = {
+  version: '1.23.2',
+  url: 'https://registry.npmjs.org/onnxruntime-node/-/onnxruntime-node-1.23.2.tgz',
+  integrity: 'sha512-OBTsG0W8ddBVOeVVVychpVBS87A9YV5sa2hJ6lc025T97Le+J4v++PwSC4XFs1C62SWyNdof0Mh4KvnZgtt4aw==',
+};
 const OUT = join(ROOT, 'apps/shell/src-tauri/resources');
 const SKIP = new Set(['node_modules', 'test', 'tests', 'testkit', 'scripts', 'docs', 'fixtures', 'jobsync', 'README.md', 'tsconfig.json', '.DS_Store', 'reports', 'dev', 'dist-placeholder', 'public', 'manifest.json', 'vite.config.ts']);
 
@@ -109,7 +126,36 @@ third.sort();
 const onnxBin = join(serverOut, 'node_modules/onnxruntime-node/bin/napi-v6');
 if (existsSync(onnxBin)) for (const os of readdirSync(onnxBin)) {
   if (os !== ONNX[0]) { rmSync(join(onnxBin, os), { recursive: true, force: true }); continue; }
-  for (const arch of readdirSync(join(onnxBin, os))) if (arch !== ONNX[1]) rmSync(join(onnxBin, os, arch), { recursive: true, force: true });
+  for (const arch of readdirSync(join(onnxBin, os))) if (!ONNX[1].includes(arch)) rmSync(join(onnxBin, os, arch), { recursive: true, force: true });
+}
+let onnxX64Note = '';
+if (existsSync(onnxBin) && TARGET === 'darwin-universal' && !existsSync(join(onnxBin, 'darwin/x64/onnxruntime_binding.node'))) {
+  // The package file is kept in .cache (git-ignored) and checked against the pinned sha512 each time.
+  const cache = join(ROOT, '.cache/onnxruntime-node');
+  const tgz = join(cache, `onnxruntime-node-${ORT_DARWIN_X64.version}.tgz`);
+  const sha512 = (b: Buffer) => `sha512-${createHash('sha512').update(b).digest('base64')}`;
+  if (!existsSync(tgz) || sha512(readFileSync(tgz)) !== ORT_DARWIN_X64.integrity) {
+    mkdirSync(cache, { recursive: true });
+    const res = await fetch(ORT_DARWIN_X64.url);
+    if (!res.ok) throw new Error(`${ORT_DARWIN_X64.url}: HTTP ${res.status}`);
+    const buf = Buffer.from(await res.arrayBuffer());
+    if (sha512(buf) !== ORT_DARWIN_X64.integrity) throw new Error(`onnxruntime-node ${ORT_DARWIN_X64.version}: sha512 ${sha512(buf)} is not the pinned ${ORT_DARWIN_X64.integrity}`);
+    writeFileSync(tgz, buf);
+  }
+  const work = mkdtempSync(join(tmpdir(), 'jobleft-ort-'));
+  execFileSync('tar', ['-xzf', tgz, '-C', work, 'package/bin/napi-v6/darwin/x64']);
+  const from = join(work, 'package/bin/napi-v6/darwin/x64');
+  const to = join(onnxBin, 'darwin/x64');
+  cpSync(from, to, { recursive: true });
+  rmSync(work, { recursive: true, force: true });
+  for (const f of readdirSync(to)) {
+    const archs = execFileSync('lipo', ['-archs', join(to, f)], { encoding: 'utf8' }).trim();
+    if (archs !== 'x86_64') throw new Error(`onnxruntime ${ORT_DARWIN_X64.version} darwin/x64/${f} is ${archs}, not x86_64`);
+  }
+  onnxX64Note = `; onnxruntime darwin/x64 from onnxruntime-node ${ORT_DARWIN_X64.version} (sha512 ok): ${readdirSync(to).join(', ')}`;
+}
+if (existsSync(onnxBin)) for (const arch of ONNX[1]) {
+  if (!existsSync(join(onnxBin, ONNX[0], arch, 'onnxruntime_binding.node'))) throw new Error(`no onnxruntime binding for ${ONNX[0]}/${arch}`);
 }
 const ui = join(ROOT, 'apps/ui/dist');
 if (!existsSync(join(ui, 'index.html'))) throw new Error('build the UI first: pnpm --filter @jobleft/ui build');
@@ -119,6 +165,7 @@ cpSync(ui, join(OUT, 'ui'), { recursive: true });
 const localTok = join(ROOT, 'apps/shell/publik-app-token.local');
 const tok = (process.env.JOBLEFT_PUBLIK_APP_TOKEN ?? (existsSync(localTok) ? readFileSync(localTok, 'utf8') : '')).trim();
 writeFileSync(join(OUT, 'publik-app-token.txt'), /^pat_jobleft_[A-Za-z0-9]+$/.test(tok) ? tok + '\n' : '');
-const node = join(ROOT, 'apps/shell/src-tauri/binaries', TARGET === 'win-x64' ? 'node-x86_64-pc-windows-msvc.exe' : 'node-aarch64-apple-darwin');
+const NODE_FILE: Record<string, string> = { 'win-x64': 'node-x86_64-pc-windows-msvc.exe', 'darwin-universal': 'node-universal-apple-darwin', 'darwin-arm64': 'node-aarch64-apple-darwin' };
+const node = join(ROOT, 'apps/shell/src-tauri/binaries', NODE_FILE[TARGET]!);
 const size = (dir: string): number => readdirSync(dir).reduce((n, f) => { const p = join(dir, f); const s = statSync(p); return n + (s.isDirectory() ? size(p) : s.size); }, 0);
-console.log(`target ${TARGET}; third-party: ${third.join(', ')}\nserver tree: ${[...seen].sort().join(', ')}; ${transpiled} files transpiled (${(size(serverOut) / 1e6).toFixed(1)} MB); ui: ${(size(join(OUT, 'ui')) / 1e6).toFixed(1)} MB; node runtime: ${existsSync(node) ? `${(statSync(node).size / 1e6).toFixed(0)} MB` : 'MISSING (apps/shell/README.md says how to fetch it)'}; publik app token: ${tok ? 'shipped' : 'none (Connect to publik stays off)'}`);
+console.log(`target ${TARGET}; third-party: ${third.join(', ')}\nserver tree: ${[...seen].sort().join(', ')}; ${transpiled} files transpiled (${(size(serverOut) / 1e6).toFixed(1)} MB); ui: ${(size(join(OUT, 'ui')) / 1e6).toFixed(1)} MB; node runtime: ${existsSync(node) ? `${(statSync(node).size / 1e6).toFixed(0)} MB` : 'MISSING (apps/shell/README.md says how to fetch it)'}; publik app token: ${tok ? 'shipped' : 'none (Connect to publik stays off)'}${onnxX64Note}`);

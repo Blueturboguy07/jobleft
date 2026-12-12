@@ -125,7 +125,9 @@ FEED_V="$(jfield "$OUT/live-feed.json" version)"
 check "the live feed ($FEED_URL) announces $EXPECT" "it announces ${FEED_V:-nothing}" test "$FEED_V" = "$EXPECT"
 
 echo "==> 1. Download $FROM_TAG as a user does, with the quarantine flag a browser sets"
-DMG_NAME="jobleft_${FROM}_aarch64.dmg"
+# From 0.1.12 on the release dmg is universal (Apple silicon + Intel); up to 0.1.11 it was Apple silicon only.
+DMG_NAME="jobleft_${FROM}_universal.dmg"
+curl -fsIL --retry 3 -o /dev/null "https://github.com/$REPO/releases/download/$FROM_TAG/$DMG_NAME" || DMG_NAME="jobleft_${FROM}_aarch64.dmg"
 DMG_URL="https://github.com/$REPO/releases/download/$FROM_TAG/$DMG_NAME"
 curl -fsSL --retry 3 -o "$WORK/dl/$DMG_NAME" "$DMG_URL"
 check "downloaded $DMG_NAME from the release" "$DMG_URL, sha256 $(shasum -a 256 "$WORK/dl/$DMG_NAME" 2>/dev/null | cut -c1-16)…" test -s "$WORK/dl/$DMG_NAME"

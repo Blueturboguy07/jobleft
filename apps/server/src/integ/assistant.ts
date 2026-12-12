@@ -66,7 +66,7 @@ export async function assistantRoute<K extends AssistantRouteName>(c: Ctx<RouteN
   if (name === 'chat') { try { a.engine.client(); } catch (e) { throw apiFailureOf(e); } }
   // JL-settings-8: publik states the charge of a streamed answer only in the balance, so the answer's done event gets
   // the balance drop, read after the answer (never an estimate; unknown stays null).
-  const before = name === 'chat' ? await c.d.ai.publikBalance() : null;
+  const before = name === 'chat' ? await c.d.ai.publikReading() : null;
   const handlers: AssistantHandlers = createAssistantHandlers(a);
   const r = await handlers[name]({ params: c.params, query: (c.query ?? {}) as unknown as Record<string, string>, body: c.body, signal: c.gone });
   if ('sse' in r) {

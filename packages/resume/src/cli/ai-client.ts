@@ -110,7 +110,7 @@ export class HttpAiClient implements AiClient {
     const err = (json as { error?: { code?: string; message?: string; link?: string; top_up_url?: string } } | null)?.error;
     if (status === 402) {
       this.topUpUrl = err?.link ?? err?.top_up_url ?? null;
-      throw new AiError('insufficient_balance', 'Your publik balance ran out.', this.topUpUrl);
+      throw new AiError('insufficient_balance', 'Your publik balance is too low for this step.', this.topUpUrl);
     }
     if (status === 401 || status === 403) throw new AiError('key_refused', 'The AI provider refused the key.');
     if (status === 404) throw new AiError(json ? 'model_not_found' : 'not_ai_server', json ? 'The AI provider does not have this model.' : 'The address is not an AI server.');

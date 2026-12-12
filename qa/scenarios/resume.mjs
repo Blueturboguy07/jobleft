@@ -524,7 +524,9 @@ try {
   // ---- K. AI-backed checks (invariants only, never the wording of the model) ----
   const ai = (await api('/ai/settings')).body || {};
   let aiReady = !!ai.provider;
-  if (aiReady && ai.provider === 'publik') aiReady = ((await api('/publik')).body || {}).state === 'connected';
+  // Since 0.1.12 Sign in with publik makes publik the provider (blind test r2), so a run whose publik stand-in has
+  // no balance is "no AI" here too: the app then refuses each AI step with the plain 402 message, as it should.
+  if (aiReady && ai.provider === 'publik') { const pb = (await api('/publik')).body || {}; aiReady = pb.state === 'connected' && (pb.wallet?.balanceMicros ?? 0) > 0; }
   const jobs = ((await api('/jobs/search', { method: 'POST', body: { sort: 'recommended', q: 'engineer', limit: 5, filter: {} } })).body || {}).items || [];
   const job = jobs[0] && (jobs[0].job || jobs[0]);
   const aiSkip = !aiReady ? 'the app has no AI connection' : !job ? `no jobs in this state (${ENV.state})` : null;

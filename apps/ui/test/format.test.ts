@@ -63,3 +63,12 @@ test('the key store is named by system: never the macOS Keychain on Windows', ()
   assert.equal(secureStoreText('Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15'), 'the macOS Keychain');
   assert.equal(secureStoreText('Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Edg/131.0'), 'an encrypted file in the data folder');
 });
+
+test('blind test r2: typed months are read; other text is not a month', async () => {
+  const { parseMonthText } = await import('../src/lib/format.ts');
+  for (const [t, want] of [['2023-05', '2023-05'], ['202305', '2023-05'], ['2023/5', '2023-05'], ['05/2023', '2023-05'], ['5-2023', '2023-05'], ['May 2023', '2023-05'], ['may, 2023', '2023-05'], ['Sept 2021', '2021-09'], ['September 2021', '2021-09'], ['', null], ['  ', null]] as const) {
+    assert.equal(parseMonthText(t), want, t);
+  }
+  assert.equal(parseMonthText('2017'), '2017', 'a year alone stays a year');
+  for (const t of ['2023-13', 'Mayo 2023', 'soon', '13/2023', '1899-01']) assert.equal(parseMonthText(t), undefined, t);
+});

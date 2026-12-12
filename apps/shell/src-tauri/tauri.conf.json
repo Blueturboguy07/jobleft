@@ -45,7 +45,10 @@
         "installMode": "currentUser",
         "languages": [
           "English"
-        ]
+        ],
+        "customLanguageFiles": {
+          "English": "nsis/English.nsh"
+        }
       },
       "webviewInstallMode": {
         "type": "downloadBootstrapper"

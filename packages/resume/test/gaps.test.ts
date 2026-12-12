@@ -70,3 +70,16 @@ test('tailoring can add only the profile-only terms; the result passes the gate'
   // Each term appears once: no stuffing.
   assert.equal(new Set(tags).size, tags.length);
 });
+
+test('blind test r2: Salesforce shows CRM, a support title shows customer service, and the employer name is no skill', () => {
+  const p = jordanProfile();
+  p.work[0]!.title = 'Customer Support Associate';
+  p.skills = [...p.skills, { name: 'Salesforce', years: 2, source: 'user' }];
+  const job = jobFromText({ title: 'Onboarding Specialist', company: 'Figma', text: 'You know CRM tools and customer service. Experience with Figma is a plus. You write clear emails.' });
+  const r = keywordGaps(job, documentFromProfile(p), p, builtinSkillDictionary());
+  const by = new Map(r.terms.map((t) => [t.term.toLowerCase(), t]));
+  assert.notEqual(by.get('crm')?.status, 'not_in_profile', JSON.stringify(r.terms));
+  assert.equal(by.get('crm')?.matchedAs, 'Salesforce');
+  assert.notEqual(by.get('customer service')?.status, 'not_in_profile', JSON.stringify(r.terms));
+  assert.ok(!by.has('figma'), 'the employer name is not listed as a skill');
+});

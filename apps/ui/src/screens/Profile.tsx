@@ -16,6 +16,7 @@ import { ConflictNotice, ErrorState, InlineError, Loading } from '../components/
 import { COUNTRY_OPTIONS, JOB_FUNCTION_SUGGESTIONS, LEVEL_OPTIONS, MODEL_OPTIONS, STAGE_OPTIONS, TYPE_OPTIONS } from '../lib/filters.ts';
 import { countrySort } from '../lib/countries.ts';
 import { typeText, yearMonthText } from '../lib/format.ts';
+import { MonthInput } from '../components/MonthInput.tsx';
 import { INDUSTRY_SUGGESTIONS, PlacePicker, SKILL_SUGGESTIONS } from './jobs/Filters.tsx';
 import { AddResumeModal } from './Resume.tsx';
 import { toInput } from '../lib/onboarding.ts';
@@ -58,6 +59,8 @@ export function YesNo({ value, onChange, decline = false, label }: { value: stri
     </div>
   );
 }
+
+
 
 function Field({ label, children, required, problem }: { label: string; children: ReactNode; required?: boolean; problem?: string | null }) {
   return (
@@ -168,7 +171,7 @@ function EditDrawer({ block, profile, onClose }: { block: Block | null; profile:
             <div className="jl-row"><strong className="jl-grow">School {i + 1}</strong><Button type="text" icon={<DeleteOutlined />} aria-label={`Remove school ${i + 1}`} onClick={() => setD({ ...d, education: d.education.filter((_, j) => j !== i) })} /></div>
             <Row><Field label="School"><Input value={e.school} onChange={(x) => setEdu(i, { ...e, school: x.target.value })} /></Field><Field label="Degree"><Input value={e.degree ?? ''} onChange={(x) => setEdu(i, { ...e, degree: x.target.value || null })} /></Field></Row>
             <Row><Field label="Major"><Input value={e.major ?? ''} onChange={(x) => setEdu(i, { ...e, major: x.target.value || null })} /></Field><Field label="GPA"><Input value={e.gpa ?? ''} onChange={(x) => setEdu(i, { ...e, gpa: x.target.value || null })} /></Field></Row>
-            <Row><Field label="Start"><Input type="month" value={e.startDate?.length === 7 ? e.startDate : ''} onChange={(x) => setEdu(i, { ...e, startDate: x.target.value || null })} /></Field><Field label="End" problem={bad(`/education/${i}/endDate`)}><Input type="month" status={badStatus(`/education/${i}/endDate`)} disabled={e.current} value={e.endDate?.length === 7 ? e.endDate : ''} onChange={(x) => setEdu(i, { ...e, endDate: x.target.value || null })} /></Field></Row>
+            <Row><Field label="Start"><MonthInput label="Start" value={e.startDate} onChange={(v) => setEdu(i, { ...e, startDate: v })} /></Field><Field label="End" problem={bad(`/education/${i}/endDate`)}><MonthInput label="End" status={badStatus(`/education/${i}/endDate`)} disabled={e.current} value={e.endDate} onChange={(v) => setEdu(i, { ...e, endDate: v })} /></Field></Row>
             <Checkbox checked={e.current} onChange={(x) => setEdu(i, { ...e, current: x.target.checked, endDate: x.target.checked ? null : e.endDate })}>I study here now</Checkbox>
           </div>
         ))}
@@ -185,7 +188,7 @@ function EditDrawer({ block, profile, onClose }: { block: Block | null; profile:
             </div>
             <Row><Field label="Job title"><Input value={w.title} onChange={(x) => setWork(i, { ...w, title: x.target.value })} /></Field><Field label="Company" problem={bad(`/work/${i}/company`)}><Input status={badStatus(`/work/${i}/company`)} value={w.company} onChange={(x) => setWork(i, { ...w, company: x.target.value })} /></Field></Row>
             <Row><Field label="Job type"><Select allowClear value={w.employmentType ?? undefined} onChange={(v) => setWork(i, { ...w, employmentType: v ?? null })} options={TYPE_OPTIONS} /></Field><Field label="Location"><Input value={w.location ?? ''} onChange={(x) => setWork(i, { ...w, location: x.target.value || null })} /></Field></Row>
-            <Row><Field label="Start"><Input type="month" value={w.startDate?.length === 7 ? w.startDate : ''} onChange={(x) => setWork(i, { ...w, startDate: x.target.value || null })} /></Field><Field label="End" problem={bad(`/work/${i}/endDate`)}><Input type="month" status={badStatus(`/work/${i}/endDate`)} disabled={w.current} value={w.endDate?.length === 7 ? w.endDate : ''} onChange={(x) => setWork(i, { ...w, endDate: x.target.value || null })} /></Field></Row>
+            <Row><Field label="Start"><MonthInput label="Start" value={w.startDate} onChange={(v) => setWork(i, { ...w, startDate: v })} /></Field><Field label="End" problem={bad(`/work/${i}/endDate`)}><MonthInput label="End" status={badStatus(`/work/${i}/endDate`)} disabled={w.current} value={w.endDate} onChange={(v) => setWork(i, { ...w, endDate: v })} /></Field></Row>
             <Checkbox checked={w.current} onChange={(x) => setWork(i, { ...w, current: x.target.checked, endDate: x.target.checked ? null : w.endDate })}>I work here now</Checkbox>
             <span style={{ fontWeight: 600, fontSize: 13 }}>What you did</span>
             {w.bullets.map((b, k) => (

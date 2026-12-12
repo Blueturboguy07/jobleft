@@ -12,10 +12,12 @@ export interface AiCall { text: string; costMicros: number | null; model: string
  * Output caps of the resume steps. A reasoning model's thinking counts against the cap, so each has room for it: the
  * tailoring's 1,200 was used up by thinking 3 times in 4 on publik-balanced, the answer was cut short and still charged.
  * Measured live on publik-balanced with reasoning "low" (Nov 2026): tailoring used 950 to 3,251 output tokens (the
- * answer itself under 100), a letter 427. A cap costs nothing unless it is used; publik lowers it to fit a small balance.
+ * answer itself under 100), a letter 427. publik holds the price of the whole cap while a request runs (blind test r2:
+ * a hold of about $0.0997 for a tailoring charged about $0.016), so a large cap blocks a person with a small balance.
+ * The caps are now about 1.5 times the largest measured use (tailoring) and about 4.5 times (letter).
  */
-export const TAILOR_MAX_TOKENS = 8000;
-export const LETTER_MAX_TOKENS = 4000;
+export const TAILOR_MAX_TOKENS = 5000;
+export const LETTER_MAX_TOKENS = 2000;
 
 /** The job text as data: cut to a size small models handle, and fenced so it cannot pose as instructions. */
 export function jobBlock(title: string, company: string, description: string): string {
@@ -65,7 +67,7 @@ export function mapAiError(e: unknown): ResumeError {
   switch (code) {
     case 'no_provider': return new ResumeError('needs_provider', 'AI is not set up yet. Connect publik in Settings > Balance (no key needed), or use the version jobleft makes without AI.');
     case 'timeout': return new ResumeError('provider_timeout', 'The AI provider did not answer in time. Nothing was saved; try again later.');
-    case 'insufficient_balance': return new ResumeError('insufficient_balance', 'Your publik balance ran out, so this step did not run. Nothing was saved; add to your balance in dollars to continue.', null, top);
+    case 'insufficient_balance': return new ResumeError('insufficient_balance', 'Your publik balance is too low for this step, so it did not run. Nothing was saved; add to your balance in dollars to continue.', null, top);
     case 'bad_answer': return new ResumeError('provider_error', 'The AI answer could not be used (it was not in the expected form). Nothing was saved; try again.');
     case 'unreachable': return new ResumeError('provider_error', 'The AI provider could not be reached. Nothing was saved; check that it is running.');
     case 'key_refused': return new ResumeError('provider_error', 'The AI provider refused the key. Nothing was saved; check the key in AI settings.');

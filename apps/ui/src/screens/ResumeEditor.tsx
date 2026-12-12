@@ -13,6 +13,7 @@ import { confirmDiscard, ui, useDirty, useLayer } from '../app/layers.ts';
 import { navigate } from '../app/router.ts';
 import { ConflictNotice, EmptyState, ErrorState, InlineError, Loading } from '../components/States.tsx';
 import { ago, plural } from '../lib/format.ts';
+import { MonthInput } from '../components/MonthInput.tsx';
 
 let idSeq = 0;
 const nid = (p: string) => `${p}_new_${Date.now().toString(36)}_${++idSeq}`;
@@ -41,8 +42,8 @@ function ItemEditor({ kind, item, onChange, onRemove }: { kind: ResumeSection['k
       </div>
       <div className="jl-row jl-wrap">
         <Input style={{ width: 170 }} value={item.location ?? ''} onChange={(e) => onChange({ ...item, location: e.target.value || null })} placeholder="Location" aria-label="Location" />
-        <label className="jl-row">From <Input type="month" style={{ width: 150 }} value={item.startDate?.length === 7 ? item.startDate : ''} onChange={(e) => onChange({ ...item, startDate: e.target.value || null })} aria-label="Start month" /></label>
-        <label className="jl-row">To <Input type="month" style={{ width: 150 }} disabled={item.current} value={item.endDate?.length === 7 ? item.endDate : ''} onChange={(e) => onChange({ ...item, endDate: e.target.value || null })} aria-label="End month" /></label>
+        <label className="jl-row">From <MonthInput label="Start month" style={{ width: 150 }} value={item.startDate} onChange={(v) => onChange({ ...item, startDate: v })} /></label>
+        <label className="jl-row">To <MonthInput label="End month" style={{ width: 150 }} disabled={item.current} value={item.endDate} onChange={(v) => onChange({ ...item, endDate: v })} /></label>
         <Checkbox checked={item.current} onChange={(e) => onChange({ ...item, current: e.target.checked, endDate: e.target.checked ? null : item.endDate })}>Current</Checkbox>
       </div>
       {item.bullets.map((b, i) => (
@@ -138,6 +139,19 @@ export function ResumeEditor({ id }: { id: string }) {
       ui.message?.success('Resume saved.');
     } catch (e) { setErr(e as UiError); } finally { setBusy(null); }
   };
+  // Blind test r2: the person fixed the file read in the profile; this puts those fixes into the upload, on request.
+  const fromProfile = async () => {
+    if (dirty) { ui.message?.info('Save or undo your changes first.'); return; }
+    setBusy('save'); setErr(null);
+    try {
+      const n = await call('updateResume', { params: { resumeId: id }, body: { fromProfile: true } });
+      setCached<Resume>(`resume:${id}`, () => n);
+      setDoc(structuredClone(n.document));
+      openedAt.current = n.updatedAt;
+      invalidate('resumes');
+      ui.message?.success('This resume now shows your profile.');
+    } catch (e) { setErr(e as UiError); } finally { setBusy(null); }
+  };
   const ats = async () => {
     if (dirty) { ui.message?.info('Save your changes first, so the check grades what you see.'); return; }
     setBusy('ats'); setErr(null);
@@ -231,6 +245,11 @@ export function ResumeEditor({ id }: { id: string }) {
             {res.kind === 'base' && <p className="jl-small jl-muted">{res.file
               ? `Made from your file ${res.file.fileName}. The rest is yours: a profile change never rewrites it.`
               : 'Made from your profile. Until you save a change here it shows your latest profile facts; once you save one, it stays as you wrote it.'}</p>}
+            {res.kind === 'base' && res.profileDiffers && (
+              <Alert type="info" showIcon style={{ marginTop: 8 }}
+                message="Your profile has changes that this resume does not show."
+                action={<Button size="small" loading={busy === 'save'} onClick={() => { void fromProfile(); }}>Update this resume from my profile</Button>} />
+            )}
           </header>
           {doc.sections.map((s, i) => (
             <section key={s.id} style={{ display: 'flex', flexDirection: 'column', gap: 8 }} aria-label={s.title || 'Section'}>

@@ -34,6 +34,34 @@ export function apiFailureOf(e: unknown): ApiFailure {
   });
 }
 
+/** One read of the publik wallet: the balance and this computer's own spending today (publik counts it per key). */
+export interface PublikReading { balance: number | null; usedToday: number | null; resetsAt: string | null }
+
+function readingOf(w: { balanceMicros: number; daily?: { usedMicros: number | null; resetsAt: string } | null } | null | undefined): PublikReading {
+  return { balance: w?.balanceMicros ?? null, usedToday: w?.daily?.usedMicros ?? null, resetsAt: w?.daily?.resetsAt ?? null };
+}
+
+/**
+ * The charge of one step between two wallet reads: what this computer spent today since the first read (publik
+ * counts settled charges per key). The balance drop is not the charge: it also holds the request's temporary hold
+ * while publik settles it, and what other computers on the same account spend (blind test r2: a tailored resume was
+ * charged about $0.016, with a hold of about $0.0997, and the toast said "$0.111"). The balance drop is used only
+ * when publik reports no daily spending at all. "pending": the balance dropped but no charge is settled yet.
+ * Never an estimate: unknown is null.
+ */
+export function chargeBetween(before: PublikReading, after: PublikReading): { cost: number | null; pending: boolean } {
+  if (before.usedToday !== null && after.usedToday !== null && before.resetsAt === after.resetsAt) {
+    const used = after.usedToday - before.usedToday;
+    if (used > 0) return { cost: used, pending: false };
+    return { cost: null, pending: before.balance !== null && after.balance !== null && after.balance < before.balance };
+  }
+  if (before.usedToday === null && before.balance !== null && after.balance !== null && before.balance - after.balance > 0) return { cost: before.balance - after.balance, pending: false };
+  return { cost: null, pending: false };
+}
+
+/** Waits between wallet reads while a charge settles (tests set it to 0). */
+export const SETTLE_WAIT_MS = { value: 1_500 };
+
 export class AiFacade {
   readonly engine: AiEngine;
   private readonly chats: ChatService;
@@ -61,43 +89,41 @@ export class AiFacade {
    */
   async metered<T extends { costMicros?: number | null }>(fn: () => Promise<T>): Promise<T> {
     if (this.engine.settings().provider !== 'publik') return fn();
-    const balance = (c: { wallet: { balanceMicros: number } | null } | null) => c?.wallet?.balanceMicros ?? null;
-    let before: number | null = null;
-    try { before = balance(await this.engine.publik.refresh()); } catch { before = null; }
+    const before = await this.publikReading();
     let r: T;
     try { r = await fn(); } catch (e) {
       // A step that failed after publik charged it (an answer cut short, for example) says what it cost, in dollars,
       // from the balance before and after (JL-resume-27). Never an estimate; unknown stays unsaid.
       if (before === null || !(e instanceof ApiFailure) || e.code === 'insufficient_balance' || /still (?:cost|charged)/.test(e.message)) throw e;
-      let cost = 0;
-      try { await this.engine.idle(); const after = balance(await this.engine.publik.refresh()); if (after !== null) cost = before - after; } catch { cost = 0; }
+      const cost = (await this.chargeSince(before)) ?? 0;
       if (cost <= 0) throw e;
       const had = e.extra.details && typeof e.extra.details === 'object' ? e.extra.details as Record<string, unknown> : {};
       throw new ApiFailure(e.code, `${e.message} This step still cost ${formatCost(cost)} from your publik balance.`, { ...e.extra, details: { ...had, costMicros: cost } });
     }
     if ((r.costMicros === null || r.costMicros === undefined) && before !== null) {
-      try {
-        await this.engine.idle();
-        const after = balance(await this.engine.publik.refresh());
-        if (after !== null && before - after > 0) return { ...r, costMicros: before - after };
-      } catch { /* the cost stays unknown */ }
+      const cost = await this.chargeSince(before);
+      if (cost !== null) return { ...r, costMicros: cost };
     }
     return r;
   }
 
-  /** The publik balance read from publik now, or null (not publik, not connected, not readable). */
-  async publikBalance(): Promise<number | null> {
+  /** The publik balance and this computer's spending today, read from publik now; null when not publik or unreadable. */
+  async publikReading(): Promise<PublikReading | null> {
     if (this.engine.settings().provider !== 'publik') return null;
-    try { return (await this.engine.publik.refresh()).wallet?.balanceMicros ?? null; } catch { return null; }
+    try { return readingOf((await this.engine.publik.refresh()).wallet); } catch { return null; }
   }
 
-  /** What the balance dropped since `before`, read after the step's own balance re-read ended. null = unknown. */
-  async chargeSince(before: number | null): Promise<number | null> {
+  /** What this step cost since `before`, read after the step's own balance re-read ended. null = unknown. */
+  async chargeSince(before: PublikReading | null): Promise<number | null> {
     if (before === null) return null;
     try {
       await this.engine.idle();
-      const after = (await this.engine.publik.refresh()).wallet?.balanceMicros ?? null;
-      return after !== null && before - after > 0 ? before - after : null;
+      // A charge settles a moment after the answer ends: read again a few times while only the hold shows.
+      for (let attempt = 0; ; attempt++) {
+        const r = chargeBetween(before, readingOf((await this.engine.publik.refresh()).wallet));
+        if (!r.pending || attempt >= 3) return r.cost;
+        await new Promise((ok) => setTimeout(ok, SETTLE_WAIT_MS.value));
+      }
     } catch { return null; }
   }
 

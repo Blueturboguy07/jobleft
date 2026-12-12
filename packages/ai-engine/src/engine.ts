@@ -127,7 +127,14 @@ export class AiEngine {
 
   /** Provider settings (never the key: only its last 4 characters). */
   settings(): AiSettings {
-    const s = this.store.load();
+    let s = this.store.load();
+    // Sign in with publik stores "publik" as how this app pays for AI (no pay screen at start). A provider the person
+    // never chose takes that answer once, so the app never says "publik is not your AI provider now" right after
+    // "Continue with publik" (blind test r2). A provider the person chose or cleared stays as it is.
+    if (s.provider === null && s.updatedAt === null && this.publik.chosenAtSignIn()) {
+      s = { ...s, provider: 'publik', model: PUBLIK_DEFAULT_MODEL, updatedAt: nowIso() };
+      this.saveSettings(s);
+    }
     const slot = this.keySlot(s);
     const hints = this.engineState().keyHints;
     const has = slot !== null && Object.prototype.hasOwnProperty.call(hints, slot);
@@ -513,7 +520,7 @@ export class AiEngine {
     if (!wallet) return { ok: false, problem: 'other', message: 'publik is connected, but it did not say the balance. Check again in a minute.', models, checkedAt };
     if (wallet.balanceMicros <= 0) {
       const next = wallet.claimState === 'anonymous' ? 'Link this computer and pick a plan at the link below' : 'Add a plan or a pack at the link below';
-      return { ok: false, problem: 'balance_too_low', message: `Your publik balance ran out (${formatDollars(wallet.balanceMicros)} left). ${next}.`, models, checkedAt, link: { label: 'Add money', url: wallet.topUpUrl } };
+      return { ok: false, problem: 'balance_too_low', message: `Your publik balance is too low for AI steps (${formatDollars(wallet.balanceMicros)} left). ${next}.`, models, checkedAt, link: { label: 'Add money', url: wallet.topUpUrl } };
     }
     if (model === 'publik-smart' && wallet.claimState === 'anonymous') {
       return { ok: false, problem: 'other', message: 'publik-smart needs a publik account linked to this computer. Link this computer at the link below, or choose publik-balanced.', models, checkedAt, link: { label: 'Link this computer', url: wallet.claimUrl ?? wallet.topUpUrl } };

@@ -60,3 +60,43 @@ export function findDateRange(text: string): DateRange | null {
 export function hasDateRange(text: string): boolean {
   return RANGE_RE.test(text);
 }
+
+const WHOLE_WORDS = new Set([
+  'january', 'february', 'march', 'april', 'may', 'june', 'july', 'august', 'september', 'october', 'november', 'december',
+  'jan', 'feb', 'mar', 'apr', 'jun', 'jul', 'aug', 'sep', 'sept', 'oct', 'nov', 'dec',
+  'present', 'current', 'currently', 'now', 'today', 'ongoing', 'date', 'to', 'until', 'through', 'thru',
+]);
+
+/**
+ * A date range that a line break cut in two ("June 2023 - Prese" / "nt", "August 2021 - Ma" / "y 2023",
+ * "May 2019 - July" / "2021", "Jan 2020" / "– Present"). Returns the text that joins the two pieces ('' inside a word,
+ * ' ' between words), or null when the next line does not complete a date range that the first line left open.
+ */
+export function dateWrapJoiner(tail: string, next: string): string | null {
+  const t = tail.trimEnd();
+  const n = next.trimStart();
+  if (!t || !n) return null;
+  // A range that is already whole at the end of the first line needs nothing from the next one.
+  if (new RegExp(`(?:${TOKEN})\\s*(?:–|—|-|‒|―|~|to|until|through|thru)\\s*(?:${TOKEN}|${OPEN})$`, 'i').test(t)) return null;
+  const last = /([A-Za-z]+)$/.exec(t)?.[1]?.toLowerCase() ?? '';
+  // A piece of a word ("Prese", "Ma") goes on with no space; a whole word ("July") or a number gets a space, except a
+  // number cut in two ("202" + "4").
+  const partWord = last.length > 0 && !WHOLE_WORDS.has(last) && /^[a-z]/.test(n);
+  const partNumber = /\d$/.test(t) && /^\d/.test(n);
+  const order = partWord || partNumber ? ['', ' '] : [' '];
+  for (const j of order) {
+    const joined = t + j + n;
+    const re = new RegExp(RANGE_RE.source, 'gi');
+    for (let m = re.exec(joined); m; m = re.exec(joined)) {
+      const end = m.index + m[0].length;
+      // The range must start in the first line, end in the second, and end at a word boundary.
+      if (m.index < t.length && end > t.length + j.length && !/[\p{L}\p{N}]/u.test(joined[end] ?? '')) {
+        // A next line that starts with a dash and goes on after the date is a bullet ("- 2021 sales grew"), not the
+        // rest of the range.
+        if (/^[-–—•·*]/.test(n) && joined.slice(end).trim().length > 2) continue;
+        return j;
+      }
+    }
+  }
+  return null;
+}

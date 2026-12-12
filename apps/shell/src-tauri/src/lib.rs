@@ -300,20 +300,66 @@ fn show_main(app: &AppHandle) {
     }
 }
 
+/// Inner size and minimum inner size (logical points) for a screen work area of `aw` x `ah` points: at most
+/// 1280 x 820, with room for the title bar and the frame, and never a minimum larger than the window. Blind test r2:
+/// on a 1280x800 Windows screen the fixed 1280x820 window ran under the taskbar and hid the Save bar and Settings.
+fn window_fit(aw: f64, ah: f64) -> (f64, f64, f64, f64) {
+    const FRAME_W: f64 = 16.0; // left and right frame
+    const FRAME_H: f64 = 48.0; // title bar, frame and a small gap above the taskbar or the Dock
+    let iw = (aw - FRAME_W).min(1280.0).max(480.0);
+    let ih = (ah - FRAME_H).min(820.0).max(400.0);
+    (iw, ih, iw.min(1024.0), ih.min(640.0))
+}
+
+/// The first window's size and place: inside the primary screen's work area (above the Windows taskbar, below the
+/// macOS menu bar, beside the Dock), centred there. Without a monitor answer: the old size, centred.
+fn first_geometry(app: &AppHandle) -> (f64, f64, f64, f64, Option<(f64, f64)>) {
+    if let Some(m) = app.primary_monitor().ok().flatten() {
+        let s = m.scale_factor();
+        let a = m.work_area();
+        let (ax, ay) = (a.position.x as f64 / s, a.position.y as f64 / s);
+        let (aw, ah) = (a.size.width as f64 / s, a.size.height as f64 / s);
+        if aw > 0.0 && ah > 0.0 {
+            let (iw, ih, mw, mh) = window_fit(aw, ah);
+            let x = ax + ((aw - iw - 16.0) / 2.0).max(0.0);
+            let y = ay + ((ah - ih - 40.0) / 2.0).max(0.0);
+            return (iw, ih, mw, mh, Some((x, y)));
+        }
+    }
+    (1280.0, 820.0, 1024.0, 640.0, None)
+}
+
+/// Set once the person was told that closing the window leaves jobleft running (once per run).
+static TOLD_STILL_RUNS: AtomicBool = AtomicBool::new(false);
+
 fn open_window(app: &AppHandle, port: u16, token: &str) -> tauri::Result<()> {
     let url = format!("http://127.0.0.1:{port}/#token={token}").parse().expect("url");
-    let w = WebviewWindowBuilder::new(app, "main", WebviewUrl::External(url))
+    let (iw, ih, mw, mh, place) = first_geometry(app);
+    let builder = WebviewWindowBuilder::new(app, "main", WebviewUrl::External(url))
         .title("jobleft")
-        .inner_size(1280.0, 820.0)
-        .min_inner_size(1024.0, 640.0)
-        .build()?;
+        .inner_size(iw, ih)
+        .min_inner_size(mw, mh);
+    let builder = match place {
+        Some((x, y)) => builder.position(x, y),
+        None => builder.center(),
+    };
+    let w = builder.build()?;
     let handle = app.clone();
     w.on_window_event(move |e| {
         if let WindowEvent::CloseRequested { api, .. } = e {
-            // The window closes; jobleft stays in the menu bar and keeps checking for jobs.
+            // The window closes; jobleft stays in the menu bar (the tray on Windows) and keeps checking for jobs.
             api.prevent_close();
             if let Some(w) = handle.get_webview_window("main") {
                 let _ = w.hide();
+            }
+            // Blind test r2: after X nothing showed that jobleft still ran. Say so once, with the way to quit.
+            if !TOLD_STILL_RUNS.swap(true, Ordering::SeqCst) {
+                let body = if cfg!(windows) {
+                    "jobleft still runs and checks for jobs. To quit, click the jobleft icon in the taskbar corner near the clock (it can be under the ^ arrow), then Quit jobleft."
+                } else {
+                    "jobleft still runs and checks for jobs. To quit, click the jobleft icon in the menu bar, then Quit jobleft."
+                };
+                notify(&handle, "jobleft is still running", body);
             }
         }
     });
@@ -652,4 +698,22 @@ fn chrono_now() -> String {
     let mo = if mp < 10 { mp + 3 } else { mp - 9 };
     let y = if mo <= 2 { y + 1 } else { y };
     format!("{y:04}-{mo:02}-{d:02}T{h:02}:{m:02}:{s:02}Z")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::window_fit;
+
+    #[test]
+    fn the_first_window_fits_the_work_area() {
+        // 1280x800 Windows screen, 48 px taskbar: the window and its title bar fit above the taskbar.
+        let (w, h, mw, mh) = window_fit(1280.0, 752.0);
+        assert!(w <= 1264.0 && h + 40.0 <= 752.0, "{w} x {h}");
+        assert!(mw <= w && mh <= h);
+        // A large screen keeps the usual size.
+        assert_eq!(window_fit(2560.0, 1400.0), (1280.0, 820.0, 1024.0, 640.0));
+        // 1366x768 at 125 %: the minimum never exceeds the window.
+        let (w, h, mw, mh) = window_fit(1093.0, 576.0);
+        assert!(mw <= w && mh <= h && h + 40.0 <= 576.0, "{w} x {h}, min {mw} x {mh}");
+    }
 }

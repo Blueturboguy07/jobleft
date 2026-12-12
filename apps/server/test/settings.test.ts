@@ -358,3 +358,19 @@ test('JL-settings-8: a publik Assistant answer ends with its charge (the balance
     assert.equal((await s.call('GET', '/api/v1/publik')).json.wallet.balanceMicros, 250_000 - 1_374);
   } finally { await s.stop(); await pub.close(); cleanup(s.home); }
 });
+
+test('blind test r2: a step costs what this computer spent, not what another computer took from the same balance meanwhile', async () => {
+  const pub = await startPublik({ balanceMicros: 1_000_000, chargeMicros: 8_000, accountSpendMicros: 103_000 });
+  pub.setDaily({ capMicros: 10_000_000, spentMicros: 31_000, refuse: false });
+  const s = await startTest('pubcost2', { env: { JOBLEFT_PUBLIK_APP_TOKEN: 'stand-in-app-token', JOBLEFT_PUBLIK_BASE_URL: `${pub.origin}/api/v1` } });
+  try {
+    assert.equal((await s.call('POST', '/api/v1/publik/connect', { disclosureAccepted: true, disclosureVersion: 1 })).json.state, 'connected');
+    await s.call('PUT', '/api/v1/ai/settings', { provider: 'publik' });
+    const r = await s.call('POST', '/api/v1/ai/chat', { requestId: 'req-cost2', messages: [{ role: 'user', content: 'Reply with the single word: ok' }] });
+    const done = r.text.split('\n\n').map((l) => l.trim()).filter((l) => l.startsWith('data: ')).map((l) => JSON.parse(l.slice(6))).at(-1);
+    assert.equal(done.type, 'done', r.text);
+    assert.equal(done.costMicros, 8_000, 'the toast names this step, not the other computer\'s 103,000');
+    const w = (await s.call('GET', '/api/v1/publik')).json.wallet;
+    assert.equal(w.daily.usedMicros, 39_000, 'the daily meter of this computer moved by the same amount');
+  } finally { await s.stop(); await pub.close(); cleanup(s.home); }
+});

@@ -87,3 +87,29 @@ test('a resume with no work history and no education, or only a line, is never g
   const full = await atsCheckPdf(renderResumePdf(documentFromProfile(jordanProfile())).bytes);
   assert.ok(!full.findings.some((f) => f.rule === 'no_history' || f.rule === 'very_short'), 'a full resume is not flagged');
 });
+
+test('blind test r2: placeholder entries, a job named "y" and a bullet "nt" are errors, and a listed issue means less than 100', async () => {
+  // The tailored resume of round r2b, as 0.1.11 saved it: 5 entries for 3 jobs.
+  const p = jordanProfile();
+  const [a, b] = [structuredClone(p.work[0]!), structuredClone(p.work[1]!)];
+  p.work = [
+    { ...a, bullets: ['nt', ...a.bullets] },
+    { ...b, id: 'w-y', company: 'y', title: '', startDate: null, endDate: null, current: false },
+    { ...b, id: 'w-ph', company: '(employer not read)', title: '(title not read)', startDate: null, endDate: null, current: false },
+  ];
+  const doc = documentFromProfile(p);
+  const broken = await atsCheckPdf(renderResumePdf(doc).bytes, { document: doc });
+  const rules = broken.findings.map((f) => f.rule);
+  assert.ok(rules.includes('placeholder_text'), rules.join(', '));
+  assert.ok(rules.includes('entry_without_employer_or_title'), rules.join(', '));
+  assert.ok(rules.includes('word_piece_bullets'), rules.join(', '));
+  assert.ok(rules.includes('jobs_without_dates'), rules.join(', '));
+  assert.ok(broken.score <= 59 && broken.grade === 'F', `${broken.grade} ${broken.score}`);
+  // Any listed issue, even advice, keeps the score under 100.
+  const twoPages = jordanProfile();
+  twoPages.work = [...twoPages.work, ...twoPages.work.map((w, i) => ({ ...w, id: `x${i}` })), ...twoPages.work.map((w, i) => ({ ...w, id: `y${i}` }))];
+  const r = await atsCheckPdf(renderResumePdf(documentFromProfile(twoPages)).bytes);
+  if (r.findings.length) assert.ok(r.score <= 99, `${r.score} with ${r.findings.length} findings`);
+  const clean = await atsCheckPdf(renderResumePdf(documentFromProfile(jordanProfile())).bytes);
+  assert.ok(!clean.findings.some((f) => ['placeholder_text', 'entry_without_employer_or_title', 'word_piece_bullets'].includes(f.rule)), 'a whole resume is not flagged');
+});
