@@ -20,13 +20,23 @@ export function dailyLimitReached(w: PublikWallet | null | undefined, now: numbe
   return !!d?.reachedAt && Date.parse(d.resetsAt) > now;
 }
 
+/**
+ * Used and left today in the same precision, so the two add up to the limit, and in the precision of the cost after
+ * each step ("This step cost $0.111"): blind test r2 saw "Used today: $0.03 ($9.96 left today)" for a $10.00 limit.
+ */
+function sameScale(used: number, left: number): [string, string] {
+  const sub = used % 10_000 !== 0 || left % 10_000 !== 0;
+  const f = (m: number) => `$${(Math.round(m / 1_000) / 1_000).toLocaleString('en-US', { minimumFractionDigits: sub ? 3 : 2, maximumFractionDigits: sub ? 3 : 2 })}`;
+  return [f(used), f(left)];
+}
+
 /** The limit for the balance card: what it is, how much is used and left today, and when it starts again. */
 export function dailyLimitText(w: PublikWallet, now: number = Date.now()): { summary: string; reached: string | null } | null {
   const d = w.daily;
   if (!d) return null;
   const again = resetText(d.resetsAt, now);
   const summary = d.capMicros !== null
-    ? `publik lets this computer spend up to ${formatDollars(d.capMicros)} a day on AI steps, even when more balance is left.${d.usedMicros !== null ? ` Used today: ${formatDollars(d.usedMicros)} (${formatDollars(Math.max(0, d.capMicros - d.usedMicros))} left today).` : ''} The limit starts again ${again}.`
+    ? `publik lets this computer spend up to ${formatDollars(d.capMicros)} a day on AI steps, even when more balance is left.${d.usedMicros !== null ? ` Used today on this computer: ${sameScale(d.usedMicros, Math.max(0, d.capMicros - d.usedMicros)).join(' (')} left today).` : ''} The limit starts again ${again}.`
     : `publik also limits how much this computer can spend on AI steps in one day, even when more balance is left. publik has not told jobleft the amount. The limit starts again ${again}.`;
   const reached = dailyLimitReached(w, now)
     ? `Today at ${clock(d.reachedAt!)} publik refused an AI step because it would go over this limit. Nothing was charged for it. Smaller steps may still run; steps that would go over it can run again ${again}.`

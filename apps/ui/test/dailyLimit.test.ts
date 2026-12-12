@@ -13,7 +13,7 @@ const now = Date.parse('2026-09-27T15:00:00.000Z');
 
 test('JL-network-19: the limit and what is left today are shown before it is reached', () => {
   const t = dailyLimitText({ ...base, daily: { capMicros: 250_000, usedMicros: 145_795, resetsAt: '2026-09-28T00:00:00.000Z', reachedAt: null } }, now)!;
-  assert.match(t.summary, /up to \$0\.25 a day on AI steps, even when more balance is left\. Used today: \$0\.14 \(\$0\.10 left today\)\./);
+  assert.match(t.summary, /up to \$0\.25 a day on AI steps, even when more balance is left\. Used today on this computer: \$0\.146 \(\$0\.104 left today\)\./);
   assert.match(t.summary, /\(midnight UTC\)\.$/);
   assert.equal(t.reached, null);
 });
@@ -41,4 +41,10 @@ test('JL-v2-5: a $0.00 balance on an unlinked computer says to link it; a linked
   assert.match(spent, /\$0\.00/);
   for (const t of [fresh, spent]) assert.doesNotMatch(t, /credit/i);
   assert.equal(zeroBalanceText(base), null, 'no line while money is left');
+});
+
+test('blind test r2: used and left today add up to the limit, in the precision of the step costs', async () => {
+  const { dailyLimitText } = await import('../src/lib/dailyLimit.ts');
+  const t = dailyLimitText({ ...base, daily: { capMicros: 10_000_000, usedMicros: 39_000, resetsAt: '2026-12-13T00:00:00.000Z', reachedAt: null } }, Date.parse('2026-12-12T12:00:00.000Z'))!;
+  assert.match(t.summary, /Used today on this computer: \$0\.039 \(\$9\.961 left today\)/);
 });
