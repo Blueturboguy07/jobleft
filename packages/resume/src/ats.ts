@@ -67,7 +67,9 @@ const piece = (s: string | null | undefined) => !s || s.replace(/[^\p{L}\p{N}]/g
 export async function atsCheckPdf(bytes: Uint8Array, opts: { document?: ResumeDocument } = {}): Promise<AtsReport> {
   const findings: Finding[] = [];
   const add = (f: Finding) => { if (!findings.some((x) => x.id === f.id)) findings.push(f); };
-  const items = (opts.document?.sections ?? []).filter((s) => s.kind === 'experience').flatMap((s) => s.items);
+  // Only entries the export prints: an entry with no name, no title, no bullet and no date is left out of the PDF.
+  const items = (opts.document?.sections ?? []).filter((s) => s.kind === 'experience').flatMap((s) => s.items)
+    .filter((i) => (i.heading ?? '').trim() || (i.subheading ?? '').trim() || i.bullets.some((b) => b.trim()));
   const noName = items.filter((i) => piece(i.heading) || piece(i.subheading));
   if (noName.length) add({ id: 'entries-incomplete', rule: 'entry_without_employer_or_title', severity: 'critical', part: 'sections', message: 'Some jobs have no employer or no job title that systems can read.', evidence: noName.slice(0, 3).map((i) => `${q(i.subheading || '(no title)', 30)} at ${q(i.heading || '(no employer)', 30)}`).join('; ') + '.' });
   const noDates = items.filter((i) => !i.startDate && !i.endDate && !i.current);

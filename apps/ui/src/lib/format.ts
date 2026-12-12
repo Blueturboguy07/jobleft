@@ -319,6 +319,7 @@ const MONTHS = ['jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep', '
 export function parseMonthText(text: string): string | null | undefined {
   const t = text.trim().toLowerCase().replace(/[.,]/g, ' ').replace(/\s+/g, ' ');
   if (!t) return null;
+  if (/^\d{4}$/.test(t)) { const y = Number(t); return y >= 1900 && y <= 2100 ? t : undefined; } // a year alone, as a school's dates often are
   const ok = (y: number, m: number) => (y >= 1900 && y <= 2100 && m >= 1 && m <= 12 ? `${y}-${String(m).padStart(2, '0')}` : undefined);
   let x = /^(\d{4})\s*[-/ ]?\s*(\d{1,2})$/.exec(t);
   if (x) return ok(Number(x[1]), Number(x[2]));

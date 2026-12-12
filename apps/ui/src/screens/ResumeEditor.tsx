@@ -13,6 +13,7 @@ import { confirmDiscard, ui, useDirty, useLayer } from '../app/layers.ts';
 import { navigate } from '../app/router.ts';
 import { ConflictNotice, EmptyState, ErrorState, InlineError, Loading } from '../components/States.tsx';
 import { ago, plural } from '../lib/format.ts';
+import { MonthInput } from '../components/MonthInput.tsx';
 
 let idSeq = 0;
 const nid = (p: string) => `${p}_new_${Date.now().toString(36)}_${++idSeq}`;
@@ -41,8 +42,8 @@ function ItemEditor({ kind, item, onChange, onRemove }: { kind: ResumeSection['k
       </div>
       <div className="jl-row jl-wrap">
         <Input style={{ width: 170 }} value={item.location ?? ''} onChange={(e) => onChange({ ...item, location: e.target.value || null })} placeholder="Location" aria-label="Location" />
-        <label className="jl-row">From <Input type="month" style={{ width: 150 }} value={item.startDate?.length === 7 ? item.startDate : ''} onChange={(e) => onChange({ ...item, startDate: e.target.value || null })} aria-label="Start month" /></label>
-        <label className="jl-row">To <Input type="month" style={{ width: 150 }} disabled={item.current} value={item.endDate?.length === 7 ? item.endDate : ''} onChange={(e) => onChange({ ...item, endDate: e.target.value || null })} aria-label="End month" /></label>
+        <label className="jl-row">From <MonthInput label="Start month" style={{ width: 150 }} value={item.startDate} onChange={(v) => onChange({ ...item, startDate: v })} /></label>
+        <label className="jl-row">To <MonthInput label="End month" style={{ width: 150 }} disabled={item.current} value={item.endDate} onChange={(v) => onChange({ ...item, endDate: v })} /></label>
         <Checkbox checked={item.current} onChange={(e) => onChange({ ...item, current: e.target.checked, endDate: e.target.checked ? null : item.endDate })}>Current</Checkbox>
       </div>
       {item.bullets.map((b, i) => (

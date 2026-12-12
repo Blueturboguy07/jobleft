@@ -51,7 +51,9 @@ export function TailorDrawer({ job, open, onClose }: { job: Job; open: boolean; 
   const [accept, setAccept] = useState<string[]>([]);
   const [busy, setBusy] = useState<'draft' | 'save' | null>(null);
   const [err, setErr] = useState<UiError | null>(null);
-  useDirty('tailor', !!prop, 'the tailoring draft');
+  // A draft with no change holds nothing to lose (blind test r2: "0 of 0 changes chosen" still asked to discard).
+  const hasDraft = !!prop && prop.changes.length > 0;
+  useDirty('tailor', hasDraft, 'the tailoring draft');
   useEffect(() => { if (!open) { setProp(null); setErr(null); } }, [open]);
   const draft = async () => {
     if (!resumeId || !(await ensureAiConsent(ai.data, 'tailor'))) return;
@@ -77,7 +79,7 @@ export function TailorDrawer({ job, open, onClose }: { job: Job; open: boolean; 
     } catch (e) { setErr(e as UiError); } finally { setBusy(null); }
   };
   return (
-    <Drawer open={open} width="min(760px, 94vw)" title={`Tailor a resume for ${job.title}`} onClose={async () => { if (await confirmDiscard(prop ? ['the tailoring draft'] : [])) { setProp(null); onClose(); } }}
+    <Drawer open={open} width="min(760px, 94vw)" title={`Tailor a resume for ${job.title}`} onClose={async () => { if (await confirmDiscard(hasDraft ? ['the tailoring draft'] : [])) { setProp(null); onClose(); } }}
       footer={prop && (
         <div className="jl-row">
           <span className="jl-grow jl-muted">{accept.length} of {prop.changes.length} changes chosen. {accept.length ? 'Your base resume stays as it is.' : 'With none chosen, nothing is saved and your base resume is what you download.'}</span>

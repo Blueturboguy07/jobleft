@@ -15,7 +15,8 @@ import { displayName, useProfile } from '../app/session.ts';
 import { ConflictNotice, ErrorState, InlineError, Loading } from '../components/States.tsx';
 import { COUNTRY_OPTIONS, JOB_FUNCTION_SUGGESTIONS, LEVEL_OPTIONS, MODEL_OPTIONS, STAGE_OPTIONS, TYPE_OPTIONS } from '../lib/filters.ts';
 import { countrySort } from '../lib/countries.ts';
-import { parseMonthText, typeText, yearMonthText } from '../lib/format.ts';
+import { typeText, yearMonthText } from '../lib/format.ts';
+import { MonthInput } from '../components/MonthInput.tsx';
 import { INDUSTRY_SUGGESTIONS, PlacePicker, SKILL_SUGGESTIONS } from './jobs/Filters.tsx';
 import { AddResumeModal } from './Resume.tsx';
 import { toInput } from '../lib/onboarding.ts';
@@ -60,23 +61,6 @@ export function YesNo({ value, onChange, decline = false, label }: { value: stri
 }
 
 
-/**
- * A month box that keeps what the person types until it is a month (blind test r2: in the Mac app the month box is a
- * text box, and each key press wiped it). It takes "2023-05", "May 2023", "05/2023" and the date picker's value.
- */
-function MonthInput({ value, onChange, disabled, status, label }: { value: string | null; onChange: (v: string | null) => void; disabled?: boolean; status?: '' | 'error' | 'warning'; label: string }) {
-  const shown = value && value.length === 7 ? value : '';
-  const [text, setText] = useState(shown);
-  useEffect(() => { if (parseMonthText(text) !== (shown || null)) setText(shown); }, [shown]);
-  const wrong = parseMonthText(text) === undefined;
-  return (
-    <>
-      <Input type="month" aria-label={label} placeholder="2023-05 or May 2023" status={wrong ? 'error' : status} disabled={disabled} value={text}
-        onChange={(x) => { const t = x.target.value; setText(t); const m = parseMonthText(t); if (m !== undefined) onChange(m); }} />
-      {wrong && !disabled && <span className="jl-small" style={{ color: 'var(--jl-warn)' }} role="status">Type a month like 2023-05 or May 2023.</span>}
-    </>
-  );
-}
 
 function Field({ label, children, required, problem }: { label: string; children: ReactNode; required?: boolean; problem?: string | null }) {
   return (
