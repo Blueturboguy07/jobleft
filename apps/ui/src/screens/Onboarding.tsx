@@ -259,7 +259,7 @@ export function Onboarding() {
               description={[...imported.report.warnings].join(' ') || undefined} />
             {(imported.report.unreadSections.length > 0) && <Alert type="info" showIcon message={`Kept aside, not mapped: ${imported.report.unreadSections.join(', ')}`} />}
             <div className="jl-factbox" role="group" aria-label="What jobleft read">
-              <strong>{[imported.proposed.personal.firstName, imported.proposed.personal.lastName].filter(Boolean).join(' ') || 'No name found'}</strong>
+              <strong>{[imported.proposed.personal.firstName, imported.proposed.personal.middleName, imported.proposed.personal.lastName].filter(Boolean).join(' ') || 'No name found'}</strong>
               <div className="jl-small jl-muted">{[imported.proposed.personal.email, imported.proposed.personal.phone, [imported.proposed.personal.city, imported.proposed.personal.region].filter(Boolean).join(', ')].filter(Boolean).join(' · ') || 'No contact details found'}</div>
               <ul style={{ margin: '6px 0 0', paddingLeft: 18 }}>
                 {imported.proposed.work.map((w) => <li key={w.id}>{w.title || 'No title'} at {w.company || 'no employer found'}, {yearMonthText(w.startDate) ?? 'no start date'} to {w.current ? 'now' : (yearMonthText(w.endDate) ?? 'no end date')}</li>)}
