@@ -3,8 +3,10 @@
 # workflow_dispatch with a tag, the installer is attached to that release, but only when the release has no installer
 # of that name yet: a file that is already on a release is never replaced (a release can be made with checked files
 # first, see publik-build.yml). The installer's updater signature (<installer>.sig, made by tauri build with the
-# TAURI_SIGNING_PRIVATE_KEY secret; docs/updates.md) is kept and attached with it. No other secrets beyond the public
-# app token.
+# TAURI_SIGNING_PRIVATE_KEY secret; docs/updates.md) is kept and attached with it. A build for a release (the two cases
+# above) is code-signed with Azure Artifact Signing when the six AZURE_* secrets exist (apps/shell/scripts/
+# windows-sign-setup.ps1); every other build, and every build without those secrets, is not code-signed. No other
+# secrets beyond the public app token.
 # The packaged app starts with Sign in with publik (the publik module's gate): every step that starts it points the
 # gate at the repo's publik stand-in on the runner (PUBLIK_ORIGIN), and passes the gate with qa/bin/publik-gate-pass.mjs.
 # Nothing reaches publikhq.com.
@@ -118,6 +120,22 @@ jobs:
           JOBLEFT_PUBLIK_APP_TOKEN: ${{ secrets.PUBLIK_APP_TOKEN }}
         run: node apps/shell/scripts/pack.ts --target win-x64
 
+      # Code signing (Authenticode, Azure Artifact Signing), as in publik-build.yml: only for a build that is attached to
+      # a release, and only when all six AZURE_* secrets exist. tauri build then signs every binary and the installer
+      # before it writes the updater signature, so the .sig covers the signed installer (checked below).
+      - name: "Windows code signing: on only for a release build with the AZURE_* secrets"
+        id: azure
+        if: github.event_name == 'release' || (github.event_name == 'workflow_dispatch' && github.event.inputs.release_tag != '')
+        shell: pwsh
+        env:
+          AZURE_CLIENT_ID: ${{ secrets.AZURE_CLIENT_ID }}
+          AZURE_CLIENT_SECRET: ${{ secrets.AZURE_CLIENT_SECRET }}
+          AZURE_TENANT_ID: ${{ secrets.AZURE_TENANT_ID }}
+          AZURE_SIGNING_ENDPOINT: ${{ secrets.AZURE_SIGNING_ENDPOINT }}
+          AZURE_SIGNING_ACCOUNT: ${{ secrets.AZURE_SIGNING_ACCOUNT }}
+          AZURE_SIGNING_PROFILE: ${{ secrets.AZURE_SIGNING_PROFILE }}
+        run: ./apps/shell/scripts/windows-sign-setup.ps1
+
       # With the update key, tauri build also writes <installer>.sig (createUpdaterArtifacts), and the signature must
       # verify against the pubkey in tauri.conf.json and name this version. Without the key (a pull request from a
       # fork), the installer is built without a .sig, and the release attach below refuses it.
@@ -126,12 +144,17 @@ jobs:
         env:
           TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+          # Read only by the sign command, and only when code signing is on (the step above wrote a config).
+          WINDOWS_SIGN_CONFIG: ${{ steps.azure.outputs.config }}
+          AZURE_CLIENT_ID: ${{ steps.azure.outputs.config && secrets.AZURE_CLIENT_ID || '' }}
+          AZURE_CLIENT_SECRET: ${{ steps.azure.outputs.config && secrets.AZURE_CLIENT_SECRET || '' }}
+          AZURE_TENANT_ID: ${{ steps.azure.outputs.config && secrets.AZURE_TENANT_ID || '' }}
         run: |
           Set-Location apps/shell
           $cli = node -p "require.resolve('@tauri-apps/cli/tauri.js', { paths: ['.'] })"
           "tauri cli: $cli"
           if ($env:TAURI_SIGNING_PRIVATE_KEY) {
-            node $cli build --bundles nsis
+            if ($env:WINDOWS_SIGN_CONFIG) { node $cli build --bundles nsis --config $env:WINDOWS_SIGN_CONFIG } else { node $cli build --bundles nsis }
           } else {
             Write-Warning "No TAURI_SIGNING_PRIVATE_KEY secret: the installer has no updater signature and must not be released."
             $cfg = Join-Path $env:RUNNER_TEMP 'no-updater.conf.json'
@@ -192,6 +215,12 @@ jobs:
           Stop-Process -Id $p.Id -Force -ErrorAction SilentlyContinue
           Stop-Process -Id $standin.Id -Force -ErrorAction SilentlyContinue
           Remove-Item "$env:LOCALAPPDATA\publik\apps\jobleft.json" -Force -ErrorAction SilentlyContinue
+
+      # Only when code signing is on: the installer and the installed jobleft.exe and uninstaller are signed.
+      - name: "Windows code signing: the installer and the installed app are signed"
+        if: steps.azure.outputs.config != ''
+        shell: pwsh
+        run: ./apps/shell/scripts/windows-sign-check.ps1 -Installer (Get-ChildItem -Path apps/shell/src-tauri/target/release/bundle/nsis -Filter '*.exe' | Select-Object -First 1).FullName
 
       # The two defects behind "linked to publik, but the plan is never used" on Windows (0.1.3): the publik key died
       # with the local service, and plan money that arrived on publikhq.com never showed up without a click. Against the

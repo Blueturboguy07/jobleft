@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# Cut one jobleft release, for every system it ships (macOS Apple silicon, Windows x64), with one command.
+# Cut one jobleft release, for every system it ships (macOS: one universal app for Apple silicon and Intel; Windows
+# x64), with one command.
 # docs/updates.md, "Cut a release".
 #
 # Usage: scripts/publik-release.sh <version> [--summary "one sentence"] [--notes-file notes.md] [--no-publish]
@@ -18,19 +19,23 @@
 #   2. The version in the six files a bump changes (apps/shell/scripts/release-version.mjs); one commit, pushed to
 #      main (never forced). Set PUBLIK_RELEASE_TRAILER to add a trailer line to that commit.
 #   3. A DRAFT release v<version> on that commit.
-#   4. The CI build: publik-build.yml on that commit (the macOS app, not signed; the Windows installer and its update
-#      signature, made with the repo's update key secret). A run that fails only in its test steps (known flaky
+#   4. The CI build: publik-build.yml on that commit (the universal macOS app, not signed; the Windows installer and its
+#      update signature, made with the repo's update key secret; the installer is code-signed with Azure Artifact
+#      Signing only when the repo has the AZURE_* secrets). A run that fails only in its test steps (known flaky
 #      tests) is started again, up to 3 runs in all. ci.yml must be green on the commit.
 #   5. Windows: the installer and its .sig from that run, checked against the app's public key, on the draft.
-#   6. macOS: the app from that run, signed on this Mac with the Developer ID (inner binaries first, hardened runtime,
-#      Entitlements.plist), notarized and stapled, the dmg around it (signed, notarized, stapled) and the update
-#      bundle (.app.tar.gz + .sig, signed with the update key from the keychain): build-macos.sh --app. On the draft.
+#   6. macOS: the universal app from that run (every Mach-O for arm64 and x86_64: check-macos-archs.sh), signed on this
+#      Mac with the Developer ID (inner binaries first, every architecture, hardened runtime, Entitlements.plist),
+#      notarized and stapled, the dmg around it (signed, notarized, stapled) and the update bundle (.app.tar.gz + .sig,
+#      signed with the update key from the keychain): build-macos.sh --app. On the draft.
 #   7. Every file is downloaded back from the draft and checked: sha256 = GitHub's digest; the update signatures with
 #      the app's public key and version; Info.plist and installer versions; codesign, spctl ("Notarized Developer
-#      ID") and stapler for the dmg and both copies of the app; one designated requirement; the publik app token as
-#      in the last release. Then latest.json (absolute GitHub URLs), its signature latest.json.sig and SHA256SUMS.txt
-#      are written, uploaded, downloaded back and checked again. One large file is on disk at a time (peak: the update
-#      bundle and the app in it, about 320 MB for jobleft 0.1.10).
+#      ID") and stapler for the dmg and both copies of the app; lipo: the shell and the Node sidecar are x86_64 +
+#      arm64, every other Mach-O runs on both, and both architectures carry the Developer ID signature; one designated
+#      requirement; the publik app token as in the last release. Then latest.json (absolute GitHub URLs; darwin-aarch64
+#      and darwin-x86_64 both name the universal update bundle), its signature latest.json.sig and SHA256SUMS.txt are
+#      written, uploaded, downloaded back and checked again. One large file is on disk at a time (peak: the update
+#      bundle and the app in it, about 320 MB for the Apple-silicon-only jobleft 0.1.10; more for a universal app).
 #   8. clean-mac-check.yml on the draft: a clean runner downloads the dmg with quarantine on and opens the app.
 #   9. Publish. Then: the tag is on the release commit, every asset URL answers, latest.json is byte for byte the
 #      checked one, and the windows workflow that publishing starts leaves every asset as it was.
@@ -74,8 +79,10 @@ SUMMARY="${SUMMARY:-$DEFAULT_SUMMARY}"
 [ -z "$NOTES_FILE" ] || [ -s "$NOTES_FILE" ] || die "no such notes file: $NOTES_FILE"
 
 TAG="v$VERSION"
-DMG="${APP}_${VERSION}_aarch64.dmg"
-TGZ="${APP}_${VERSION}_aarch64.app.tar.gz"
+# One universal macOS app (arm64 + x86_64): the file names say "universal" (publik reads the architecture from the
+# name, docs/updates.md). Releases up to 0.1.11 were Apple silicon only (_aarch64).
+DMG="${APP}_${VERSION}_universal.dmg"
+TGZ="${APP}_${VERSION}_universal.app.tar.gz"
 EXE="${APP}_${VERSION}_x64-setup.exe"
 BINARIES=("$DMG" "$TGZ" "$TGZ.sig" "$EXE" "$EXE.sig")
 WORK="$ROOT/.cache/publik-release/$TAG"
@@ -99,6 +106,29 @@ digests() { release_json assets '.assets[] | "\(.name) \(.digest)"'; }
 assert_draft() { [ "$(release_json isDraft .isDraft)" = true ] || die "$TAG is not a draft any more; nothing is uploaded to a published release"; }
 upload() { assert_draft; gh release upload "$TAG" -R "$REPO" --clobber "$@" >/dev/null; for f in "$@"; do ok "uploaded $(basename "$f") ($(du -h "$f" | cut -f1 | tr -d ' '))"; done; }
 download() { gh release download "$TAG" -R "$REPO" -p "$1" -D "$2" --clobber; }
+# The shell and the Node sidecar are universal (x86_64 + arm64), and every Mach-O of the app runs on both processors.
+check_archs() {  # <app> <what>
+  local f a out
+  for f in jobleft node; do
+    a="$(lipo -archs "$1/Contents/MacOS/$f" 2>/dev/null | tr ' ' '\n' | sort | tr '\n' ' ' | sed 's/ $//')"
+    [ "$a" = "arm64 x86_64" ] || die "$2: Contents/MacOS/$f is '$a', not x86_64 + arm64"
+  done
+  out="$(apps/shell/scripts/check-macos-archs.sh "$1" 2>&1)" || { printf '%s\n' "$out" | grep FAIL >&2; die "$2: not every Mach-O runs on both Apple silicon and Intel"; }
+  ok "$2: lipo: the shell and the Node sidecar are x86_64 + arm64; $(printf '%s\n' "$out" | tail -1 | sed 's/^ok *//')"
+}
+# Both architectures of the shell and the Node sidecar carry the Developer ID signature of the team.
+check_slices() {  # <app> <what>
+  local f a d
+  for f in jobleft node; do
+    codesign --verify --all-architectures "$1/Contents/MacOS/$f" 2>/dev/null || die "$2: codesign --verify --all-architectures fails for Contents/MacOS/$f"
+    for a in arm64 x86_64; do
+      d="$(codesign -dvv --arch "$a" "$1/Contents/MacOS/$f" 2>&1)"
+      printf '%s\n' "$d" | grep -q "^Authority=Developer ID Application:" && printf '%s\n' "$d" | grep -qx "TeamIdentifier=$TEAM" \
+        || die "$2: the $a code of Contents/MacOS/$f is not signed with the Developer ID of $TEAM"
+    done
+  done
+  ok "$2: the arm64 and the x86_64 code of the shell and of the Node sidecar carry the Developer ID signature ($TEAM)"
+}
 # The newest run of a workflow for a commit and event: "<id> <status> <conclusion>".
 run_for() {
   gh run list -R "$REPO" -w "$1" -c "$2" -e "$3" -L 20 --json databaseId,status,conclusion,createdAt \
@@ -151,7 +181,7 @@ dispatched_run() {
 
 # ---------- 1. checks ----------
 say "1. Checks"
-for tool in gh git node python3 shasum xcrun codesign spctl hdiutil ditto lipo; do
+for tool in gh git node python3 shasum xcrun codesign spctl hdiutil ditto lipo file; do
   command -v "$tool" >/dev/null || die "$tool is missing"
 done
 gh auth status >/dev/null 2>&1 || die "gh is not logged in"
@@ -225,6 +255,9 @@ fi
 
 # ---------- notes ----------
 NOTES="$WORK/notes.md"
+# The Windows line says "Code-signed" only after the CI run proved it (step 4 writes the notes again then).
+EXE_SIGNING="Not code-signed."
+write_notes() {
 if [ -n "$NOTES_FILE" ]; then cp "$NOTES_FILE" "$NOTES"; else
   cat > "$NOTES" <<EOF
 $SUMMARY
@@ -233,14 +266,16 @@ Installed copies of $APP 0.1.9 or later update to this version by themselves: th
 
 ## Files
 
-- \`$DMG\`: macOS, Apple silicon. Signed with the publik Developer ID, notarized, stapled (the app and the dmg).
-- \`$EXE\`: Windows x64 installer (NSIS). Not code-signed.
+- \`$DMG\`: macOS, Apple silicon and Intel (one universal app). Signed with the publik Developer ID, notarized, stapled (the app and the dmg).
+- \`$EXE\`: Windows x64 installer (NSIS). $EXE_SIGNING
 - \`$TGZ\` and \`.sig\`: the macOS update package (the stapled app) and its update signature.
 - \`$EXE.sig\`: the update signature of the Windows installer.
 - \`latest.json\` and \`latest.json.sig\`: the update feed for this version and its signature (the update key).
 - \`SHA256SUMS.txt\`: the sha256 of each file.
 EOF
 fi
+}
+write_notes
 FEED_NOTES="$APP $VERSION: $SUMMARY"
 
 if [ "$STATE" != published ]; then
@@ -283,6 +318,19 @@ if [ "$STATE" != published ]; then
   TOKEN_STEPS="$(gh run view "$RUN" -R "$REPO" --json jobs -q '[.jobs[].steps[] | select(.name == "The tree carries the publik app token and the usage-count client") | .conclusion] | join(" ")')"
   [ "$TOKEN_STEPS" = "success success" ] || die "run $RUN: the publik app token step did not pass on both systems ($TOKEN_STEPS)"
   ok "run $RUN: the macOS app and the Windows installer carry the publik app token (its CI step passed on both)"
+  WIN_SIGN_STEP="$(gh run view "$RUN" -R "$REPO" --json jobs -q '[.jobs[].steps[] | select(.name == "Windows code signing: the installer and the installed app are signed") | .conclusion] | first // "none"')"
+  if [ "$WIN_SIGN_STEP" = success ]; then
+    EXE_SIGNING="Code-signed (Authenticode, Azure Artifact Signing)."
+    ok "run $RUN: the Windows installer and the installed app carry valid Authenticode signatures"
+    if [ -z "$NOTES_FILE" ]; then
+      write_notes
+      assert_draft
+      gh release edit "$TAG" -R "$REPO" --notes-file "$NOTES" >/dev/null
+      ok "release notes: the Windows installer is code-signed"
+    fi
+  else
+    info "run $RUN: the Windows installer is not code-signed (no AZURE_* secrets; its check step: $WIN_SIGN_STEP)"
+  fi
   read -r cid cstatus cconclusion <<< "$(run_for ci.yml "$SHA" push || true)"
   if [ -n "${cid:-}" ]; then
     [ "$cstatus" = completed ] || cconclusion="$(wait_run "$cid")"
@@ -316,12 +364,12 @@ if [ "$STATE" != published ]; then
   else
     need_disk
     M="$WORK/macos"; purge "$M"; mkdir -p "$M/in" "$M/out"
-    gh run download "$RUN" -R "$REPO" -n jobleft-macos-arm64-app -D "$M/in"
-    /usr/bin/ditto -x -k "$M/in/jobleft-macos-arm64.app.zip" "$M/in"
-    rm -f "$M/in/jobleft-macos-arm64.app.zip"
+    gh run download "$RUN" -R "$REPO" -n jobleft-macos-universal-app -D "$M/in"
+    /usr/bin/ditto -x -k "$M/in/jobleft-macos-universal.app.zip" "$M/in"
+    rm -f "$M/in/jobleft-macos-universal.app.zip"
     A="$M/in/jobleft.app"
     [ "$(plist "$A" CFBundleShortVersionString)" = "$VERSION" ] || die "the built app says $(plist "$A" CFBundleShortVersionString), not $VERSION"
-    [ "$(lipo -archs "$A/Contents/MacOS/jobleft")" = arm64 ] || die "the built app is not arm64"
+    check_archs "$A" "the built app"
     ensure_tauri_cli
     NOTARY_PROFILE="$NOTARY_PROFILE" APPLE_SIGNING_IDENTITY="$IDENTITY" apps/shell/scripts/build-macos.sh --app "$A" --out "$M/out" \
       || die "build-macos.sh --app failed (signing, notarization, dmg or update bundle); see above"
@@ -347,7 +395,10 @@ if [ "$STATE" != published ]; then
   }
 
   # The previous release's app token, read from its update bundle as a stream (nothing written to disk).
-  PREV_TGZ="${APP}_${PREV}_aarch64.app.tar.gz"
+  # Up to 0.1.11 the update bundle was _aarch64; from the first universal release on it is _universal.
+  PREV_TGZ="$(gh release view "$PREV_TAG" -R "$REPO" --json assets -q '.assets[].name' \
+    | grep -xE "${APP}_${PREV}_(universal|aarch64)\\.app\\.tar\\.gz" | sort -r | head -1 || true)"
+  [ -n "$PREV_TGZ" ] || die "$PREV_TAG has no ${APP}_${PREV}_universal.app.tar.gz or _aarch64.app.tar.gz"
   PREV_TOKEN_SHA="$(gh release download "$PREV_TAG" -R "$REPO" -p "$PREV_TGZ" -O - 2>/dev/null \
     | tar -xzOf - jobleft.app/Contents/Resources/publik-app-token.txt 2>/dev/null | shasum -a 256 | cut -d' ' -f1 || true)"
   EMPTY_SHA="e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
@@ -358,6 +409,8 @@ if [ "$STATE" != published ]; then
     [ "$(plist "$a" CFBundleShortVersionString)" = "$VERSION" ] || die "$what: Info.plist says $(plist "$a" CFBundleShortVersionString), not $VERSION"
     [ "$(plist "$a" CFBundleIdentifier)" = "$BUNDLE_ID" ] || die "$what: bundle id $(plist "$a" CFBundleIdentifier)"
     codesign --verify --deep --strict "$a" 2>/dev/null || die "$what: codesign --verify --deep --strict fails"
+    check_archs "$a" "$what"
+    check_slices "$a" "$what"
     out="$(spctl -a -t exec -vv "$a" 2>&1)" || die "$what: Gatekeeper refuses it: $out"
     case "$out" in *"source=Notarized Developer ID"*) ;; *) die "$what: Gatekeeper source is not Notarized Developer ID: $out" ;; esac
     xcrun stapler validate "$a" >/dev/null 2>&1 || die "$what: no valid stapled ticket"
@@ -407,7 +460,8 @@ if [ "$STATE" != published ]; then
 
   # 7d. The feed, from the files as they are on the release; then its own signature and the sums.
   node apps/shell/scripts/updater-latest-json.mjs --version "$VERSION" --base-url "$BASE_URL" \
-    --platform "darwin-aarch64=$V/$TGZ" --platform "windows-x86_64=$V/$EXE" --notes "$FEED_NOTES" --out "$V/latest.json" 2>&1 \
+    --platform "darwin-aarch64=$V/$TGZ" --platform "darwin-x86_64=$V/$TGZ" --platform "windows-x86_64=$V/$EXE" \
+    --notes "$FEED_NOTES" --out "$V/latest.json" 2>&1 \
     | sed 's/^/      /' || die "the update signatures on the draft do not verify"
   [ -s "$V/latest.json" ] || die "no latest.json was written"
   ensure_tauri_cli
@@ -416,7 +470,7 @@ if [ "$STATE" != published ]; then
   for f in "$DMG" "$EXE" "$EXE.sig" "$TGZ" "$TGZ.sig" latest.json latest.json.sig; do grep -E "  $f\$" "$SUMS" | head -1; done > "$V/SHA256SUMS.txt"
   [ "$(wc -l < "$V/SHA256SUMS.txt" | tr -d ' ')" = 7 ] || die "SHA256SUMS.txt does not have 7 lines"
   node apps/shell/scripts/updater-verify-feed.mjs --feed "$V/latest.json" --feed-sig "$V/latest.json.sig" --dir "$V" \
-    --base-url "$BASE_URL" --expect-platforms darwin-aarch64,windows-x86_64 | sed 's/^/      /' || die "the feed does not verify"
+    --base-url "$BASE_URL" --expect-platforms darwin-aarch64,darwin-x86_64,windows-x86_64 | sed 's/^/      /' || die "the feed does not verify"
   upload "$V/latest.json" "$V/latest.json.sig" "$V/SHA256SUMS.txt"
 
   # Downloaded back: byte for byte what was checked, and every line of the sums is GitHub's digest of that file.
@@ -430,7 +484,7 @@ if [ "$STATE" != published ]; then
   done < "$B/SHA256SUMS.txt"
   ( cd "$V" && shasum -a 256 -c "$B/SHA256SUMS.txt" --ignore-missing >/dev/null ) || die "SHA256SUMS.txt does not hold for the files here"
   node apps/shell/scripts/updater-verify-feed.mjs --feed "$B/latest.json" --feed-sig "$B/latest.json.sig" --dir "$V" \
-    --base-url "$BASE_URL" --expect-platforms darwin-aarch64,windows-x86_64 >/dev/null || die "the feed on the release does not verify"
+    --base-url "$BASE_URL" --expect-platforms darwin-aarch64,darwin-x86_64,windows-x86_64 >/dev/null || die "the feed on the release does not verify"
   ok "latest.json, latest.json.sig and SHA256SUMS.txt on the draft are the checked files; each of the 7 lines of SHA256SUMS.txt is GitHub's digest of that file"
   cp "$V/latest.json" "$WORK/latest.json"
   digests > "$WORK/digests.checked"

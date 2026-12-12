@@ -1,7 +1,10 @@
 # publik build: the release files of one version, built from this branch and kept as workflow artifacts.
-#   macOS (Apple silicon): jobleft.app, NOT signed here. The release Mac signs it with the Developer ID, notarizes it,
-#     staples it and puts it in the dmg (the same steps as apps/shell/scripts/build-macos.sh).
-#   Windows (x64): the NSIS installer, not code-signed (there is no Windows certificate). It is installed on the runner,
+#   macOS (universal: Apple silicon + Intel in one jobleft.app): NOT signed here. The release Mac signs it with the
+#     Developer ID, notarizes it, staples it and puts it in the dmg (the same steps as apps/shell/scripts/build-macos.sh).
+#     The shell and the Node sidecar are universal files (lipo); onnxruntime-node keeps darwin/arm64 and darwin/x64.
+#     apps/shell/scripts/check-macos-archs.sh checks every Mach-O; both halves run their checks (Intel under Rosetta).
+#   Windows (x64): the NSIS installer. Code-signed (Authenticode, Azure Artifact Signing) only when the six AZURE_*
+#     secrets exist; without them it is not code-signed and the job is the same as before. It is installed on the runner,
 #     signs in with publik at the repo's stand-in (never at publikhq.com), and must send one "app opened" usage count,
 #     with the sign-in key, to a listener on the runner, and none with DO_NOT_TRACK=1.
 #   Both: the built app carries the publik module (server/src/publik.js); on macOS the app's own self-test
@@ -30,9 +33,9 @@ env:
 
 jobs:
   macos:
-    name: macOS arm64 (jobleft.app, not signed)
+    name: macOS universal (jobleft.app, Apple silicon + Intel, not signed)
     runs-on: macos-latest
-    timeout-minutes: 60
+    timeout-minutes: 90
     steps:
       - uses: actions/checkout@v5
 
@@ -47,7 +50,10 @@ jobs:
           npm install -g pnpm@12.4.1
           test "$(pnpm --version)" = "12.4.1"
 
+      # Both targets: tauri build --target universal-apple-darwin builds each and joins them with lipo.
       - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-apple-darwin,x86_64-apple-darwin
 
       - uses: Swatinem/rust-cache@v2
         with:
@@ -68,13 +74,14 @@ jobs:
       - name: Build the UI
         run: pnpm --filter @jobleft/ui build
 
+      # The darwin-arm64 and darwin-x64 archives, each checked against nodejs.org's SHASUMS256.txt, joined with lipo.
       - name: Node runtime for the sidecar
-        run: node apps/shell/scripts/fetch-node.mjs --target darwin-arm64
+        run: node apps/shell/scripts/fetch-node.mjs --target darwin-universal
 
       - name: Sidecar tree
         env:
           JOBLEFT_PUBLIK_APP_TOKEN: ${{ secrets.PUBLIK_APP_TOKEN }}
-        run: node apps/shell/scripts/pack.ts --target darwin-arm64
+        run: node apps/shell/scripts/pack.ts --target darwin-universal
 
       - name: The tree carries the publik app token and the usage-count client
         shell: bash
@@ -88,25 +95,37 @@ jobs:
 
       # No updater artifacts: an update bundle of this unsigned app must never ship (it would not carry the Developer ID
       # identity), and tauri build would need the update key for them.
-      - name: Build the app (not signed)
+      - name: Build the app (universal, not signed)
         shell: bash
         run: |
           cd apps/shell
           cli="$(node -p "require.resolve('@tauri-apps/cli/tauri.js', { paths: ['.'] })")"
           echo "tauri cli: $cli"
-          node "$cli" build --bundles app --config '{"bundle":{"createUpdaterArtifacts":false}}'
+          node "$cli" build --target universal-apple-darwin --bundles app --config '{"bundle":{"createUpdaterArtifacts":false}}'
 
       - name: Pack the app (ditto keeps symlinks)
         shell: bash
         run: |
-          app=apps/shell/src-tauri/target/release/bundle/macos/jobleft.app
+          app=apps/shell/src-tauri/target/universal-apple-darwin/release/bundle/macos/jobleft.app
           test -d "$app" || { echo "No jobleft.app was produced."; exit 1; }
           echo "version: $(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$app/Contents/Info.plist")"
           echo "architectures: $(lipo -archs "$app/Contents/MacOS/jobleft") (shell), $(lipo -archs "$app/Contents/MacOS/node") (node)"
+          apps/shell/scripts/check-macos-archs.sh "$app"
           test -s "$app/Contents/Resources/publik-app-token.txt"
           test -f "$app/Contents/Resources/server/src/publik.js"
-          /usr/bin/ditto -c -k --keepParent "$app" jobleft-macos-arm64.app.zip
-          ls -l jobleft-macos-arm64.app.zip
+          echo "size: $(du -sh "$app" | cut -f1)"
+          /usr/bin/ditto -c -k --keepParent "$app" jobleft-macos-universal.app.zip
+          ls -l jobleft-macos-universal.app.zip
+
+      # The Intel half runs here under Rosetta (installed when the image lacks it); a real Intel Mac is the release check.
+      - name: "ONNX Runtime: the app's Node and onnxruntime run a model, as Apple silicon and as Intel"
+        shell: bash
+        run: |
+          app=apps/shell/src-tauri/target/universal-apple-darwin/release/bundle/macos/jobleft.app
+          arch -x86_64 /usr/bin/true 2>/dev/null || sudo /usr/sbin/softwareupdate --install-rosetta --agree-to-license
+          for a in arm64 x86_64; do
+            arch "-$a" "$app/Contents/MacOS/node" apps/shell/scripts/check-onnx.mjs "$app/Contents/Resources/server"
+          done
 
       # The builder's check: the app itself, with PUBLIK_SELF_TEST=1, prints one line after a real GET /wallet (at the
       # stand-in on this runner, never at publikhq.com) and exits before any window. The shell passes it to the sidecar.
@@ -115,28 +134,31 @@ jobs:
         env:
           JOBLEFT_PUBLIK_APP_TOKEN: ${{ secrets.PUBLIK_APP_TOKEN }} # the stand-in accepts the token the app ships with
         run: |
-          app=apps/shell/src-tauri/target/release/bundle/macos/jobleft.app
+          app=apps/shell/src-tauri/target/universal-apple-darwin/release/bundle/macos/jobleft.app
           version="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$app/Contents/Info.plist")"
           node qa/bin/publik-standin.mjs 47992 > standin.out 2>&1 &
           standin=$!
           sleep 3
           cat standin.out
-          set +e
-          out="$(PUBLIK_SELF_TEST=1 PUBLIK_ORIGIN=http://127.0.0.1:47992 JOBLEFT_PUBLIK_BASE_URL=http://127.0.0.1:47992/api/v1 perl -e 'alarm 90; exec @ARGV' -- "$app/Contents/MacOS/jobleft" 2>self-test.err)"
-          code=$?
-          set -e
+          # Both halves of the universal shell: arm64, then x86_64 under Rosetta.
+          for a in arm64 x86_64; do
+            set +e
+            out="$(PUBLIK_SELF_TEST=1 PUBLIK_ORIGIN=http://127.0.0.1:47992 JOBLEFT_PUBLIK_BASE_URL=http://127.0.0.1:47992/api/v1 perl -e 'alarm 90; exec @ARGV' -- arch "-$a" "$app/Contents/MacOS/jobleft" 2>self-test.err)"
+            code=$?
+            set -e
+            rm -f "$HOME/Library/Application Support/publik/apps/jobleft.json"
+            echo "$a: exit $code: $out"
+            cat self-test.err
+            test "$code" = 0 || { kill "$standin" 2>/dev/null || true; echo "the self-test ($a) exited $code"; exit 1; }
+            test "$out" = "publik self-test: ok jobleft $version" || { kill "$standin" 2>/dev/null || true; echo "expected 'publik self-test: ok jobleft $version' ($a)"; exit 1; }
+          done
           kill "$standin" 2>/dev/null || true
-          rm -f "$HOME/Library/Application Support/publik/apps/jobleft.json"
-          echo "exit $code: $out"
-          cat self-test.err
-          test "$code" = 0 || { echo "the self-test exited $code"; exit 1; }
-          test "$out" = "publik self-test: ok jobleft $version" || { echo "expected 'publik self-test: ok jobleft $version'"; exit 1; }
 
       - name: Keep the app
         uses: actions/upload-artifact@v4
         with:
-          name: jobleft-macos-arm64-app
-          path: jobleft-macos-arm64.app.zip
+          name: jobleft-macos-universal-app
+          path: jobleft-macos-universal.app.zip
           if-no-files-found: error
           compression-level: 0
 
@@ -147,7 +169,7 @@ jobs:
           exit 1
 
   windows:
-    name: Windows x64 (NSIS installer, not code-signed)
+    name: Windows x64 (NSIS installer; code-signed only with the Azure secrets)
     runs-on: windows-latest
     timeout-minutes: 60
     steps:
@@ -195,6 +217,25 @@ jobs:
           grep -q '"jobleft"' "$res/server/src/publik.js" || { echo "publik.js does not carry the app slug jobleft."; exit 1; }
           echo "token: present; publik module: present; main.js loads it"
 
+      # Windows code signing (Authenticode) with Azure Artifact Signing, the way Iris's release workflow does it
+      # (trusted-signing-cli, the same six secret names). Only when all six secrets exist: without them this step only
+      # says so, the signing parts below are skipped, and the installer is built exactly as before (not code-signed).
+      # With them, tauri build runs the sign command (bundle.windows.signCommand) on jobleft.exe, the NSIS uninstaller
+      # and plugins, every bundled .exe/.dll that is not signed yet (node.exe already carries the Node.js signature), and
+      # last on the installer. Only after that does it write the updater signature (<installer>.sig), so the .sig covers
+      # the final, signed bytes: the check in "Build the installer" verifies it over those bytes.
+      - name: "Windows code signing: on only with the AZURE_* secrets"
+        id: azure
+        shell: pwsh
+        env:
+          AZURE_CLIENT_ID: ${{ secrets.AZURE_CLIENT_ID }}
+          AZURE_CLIENT_SECRET: ${{ secrets.AZURE_CLIENT_SECRET }}
+          AZURE_TENANT_ID: ${{ secrets.AZURE_TENANT_ID }}
+          AZURE_SIGNING_ENDPOINT: ${{ secrets.AZURE_SIGNING_ENDPOINT }}
+          AZURE_SIGNING_ACCOUNT: ${{ secrets.AZURE_SIGNING_ACCOUNT }}
+          AZURE_SIGNING_PROFILE: ${{ secrets.AZURE_SIGNING_PROFILE }}
+        run: ./apps/shell/scripts/windows-sign-setup.ps1
+
       # With the update key, tauri build also writes <installer>.sig; it must verify against the pubkey in
       # tauri.conf.json and name this version.
       - name: Build the installer
@@ -202,12 +243,17 @@ jobs:
         env:
           TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+          # Read only by the sign command, and only when code signing is on (the step above wrote a config).
+          WINDOWS_SIGN_CONFIG: ${{ steps.azure.outputs.config }}
+          AZURE_CLIENT_ID: ${{ steps.azure.outputs.config && secrets.AZURE_CLIENT_ID || '' }}
+          AZURE_CLIENT_SECRET: ${{ steps.azure.outputs.config && secrets.AZURE_CLIENT_SECRET || '' }}
+          AZURE_TENANT_ID: ${{ steps.azure.outputs.config && secrets.AZURE_TENANT_ID || '' }}
         run: |
           if (-not $env:TAURI_SIGNING_PRIVATE_KEY) { Write-Error "The TAURI_SIGNING_PRIVATE_KEY secret is not set. The installer would have no updater signature."; exit 1 }
           Set-Location apps/shell
           $cli = node -p "require.resolve('@tauri-apps/cli/tauri.js', { paths: ['.'] })"
           "tauri cli: $cli"
-          node $cli build --bundles nsis
+          if ($env:WINDOWS_SIGN_CONFIG) { node $cli build --bundles nsis --config $env:WINDOWS_SIGN_CONFIG } else { node $cli build --bundles nsis }
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           Set-Location ../..
           $setup = Get-ChildItem -Path apps/shell/src-tauri/target/release/bundle/nsis -Filter '*.exe' | Select-Object -First 1
@@ -341,6 +387,13 @@ jobs:
           Remove-Item "$env:LOCALAPPDATA\publik\apps\jobleft.json" -Force -ErrorAction SilentlyContinue
           if ($problems.Count -gt 0) { throw "usage count smoke failed: $($problems -join '; ')" }
           "usage count smoke: app_opened for jobleft $version arrived once, with the sign-in key; none with DO_NOT_TRACK=1"
+
+      # Only when code signing is on: the installer and the installed jobleft.exe and uninstaller carry a valid
+      # Authenticode signature (scripts/publik-release.sh reads this step's result for the release notes).
+      - name: "Windows code signing: the installer and the installed app are signed"
+        if: steps.azure.outputs.config != ''
+        shell: pwsh
+        run: ./apps/shell/scripts/windows-sign-check.ps1 -Installer (Get-ChildItem -Path apps/shell/src-tauri/target/release/bundle/nsis -Filter '*.exe' | Select-Object -First 1).FullName
 
       - name: Keep the installer
         uses: actions/upload-artifact@v4
