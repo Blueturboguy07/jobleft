@@ -112,3 +112,18 @@ test('a job title or employer that cannot be read stays empty, never a placehold
   assert.doesNotMatch(JSON.stringify(r.proposedProfile), /not read\)/);
   assert.ok(r.report.warnings.some((w) => /could not tell/.test(w)), 'the report still says which entry to check');
 });
+
+// Blind test r2 (Windows, 0.1.12 pre-release): jobleft's own PDF export of this person read "Customer Support
+// Associate — Maple Grid Inc." as a bullet of the job above ("Inc." ends with a period), so the readability check
+// listed "(no title)" at "(no employer)" for a resume that has none.
+test('jobleft\'s own export: a heading that ends in "Inc." starts a job', async () => {
+  const r = await importInProcess(read('blind-r2-jordan-export.pdf'), 'export.pdf', 'application/pdf');
+  assert.deepEqual(r.proposedProfile.work.map((w) => [w.title, w.company, w.startDate, w.endDate, w.bullets.length]), [
+    ['Customer Onboarding Specialist', 'Brightlane Software', '2023-06', null, 4],
+    ['Customer Support Associate', 'Maple Grid Inc.', '2021-08', '2023-05', 3],
+    ['Front Desk Lead', 'Lone Star Fitness', '2019-05', '2021-07', 2],
+  ]);
+  const { atsCheckPdf } = await import('../src/ats.ts');
+  const ats = await atsCheckPdf(read('blind-r2-jordan-export.pdf'));
+  assert.ok(!ats.findings.some((f) => f.id === 'entries-incomplete'), JSON.stringify(ats.findings));
+});
