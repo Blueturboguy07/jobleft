@@ -159,7 +159,10 @@ interface Entry { head: SrcLine[]; bullets: string[]; hasDate: boolean; lastBull
 
 function isHeaderLike(t: string): boolean {
   const words = t.split(/\s+/).length;
-  return words <= 14 && !/[.!?]$/.test(t.trim());
+  // A period after a company abbreviation or an initial ends a name, not a sentence (blind test r2: jobleft's own
+  // export "Customer Support Associate — Maple Grid Inc." was read as a bullet of the job above).
+  const s = t.trim().replace(/\b(?:inc|co|corp|ltd|llc|plc|bros|intl|jr|sr|st|[a-z])\.$/i, '');
+  return words <= 14 && !/[.!?]$/.test(s);
 }
 
 /** Lines are bullets when marked, or when indented past the section's left edge (PDFs often draw the dot as a shape). */
