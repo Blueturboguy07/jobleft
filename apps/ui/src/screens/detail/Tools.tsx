@@ -106,7 +106,7 @@ export function TailorDrawer({ job, open, onClose }: { job: Job; open: boolean; 
                   <del style={{ color: 'var(--jl-text3)', whiteSpace: 'pre-wrap' }}>{c.before}</del>
                   <span className="jl-small jl-muted">After</span>
                   <span style={{ whiteSpace: 'pre-wrap' }}><strong>{c.after}</strong></span>
-                  {c.warning && <span className="jl-chip warn" style={{ alignSelf: 'flex-start' }}>{c.warning}</span>}
+                  {c.warning && <span className="jl-chip warn" style={{ alignSelf: 'flex-start', whiteSpace: 'normal', height: 'auto', padding: '2px 6px', maxWidth: '100%' }}>{c.warning}</span>}
                 </div>
               </div>
             ))}
