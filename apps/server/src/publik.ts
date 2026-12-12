@@ -167,7 +167,9 @@ export async function ensureSignedIn(ui: GateUI = terminalUI()): Promise<{ key: 
     if (w.claim_state !== "claimed") {
       const a = await ask(ui, gateScreen("sign_in", w, signNote), c.key, signPoll ? (x) => x.claim_state === "claimed" : undefined);
       if (a === "sign_in") { ui.openUrl(w.claim_url ?? c.claim_url ?? `${ORIGIN}/wallet`); signNote = "Waiting for you to sign in in your browser."; signPoll = true; }
-      if (a === "timeout") { signNote = "No sign-in after 10 minutes. Click Sign in with publik to try again."; signPoll = false; }
+      // Blind test r2: "No sign-in after 10 minutes" was false (publik still took the same sign-in at 29 minutes), so
+      // people pressed again and again and the tabs piled up. The window keeps waiting and says how to reopen the page.
+      if (a === "timeout") { signNote = "Still waiting for you to sign in in your browser. If you closed that page, click Sign in with publik to open it again."; signPoll = true; }
       continue;
     }
     let choice: Choice | null = USES_AI ? readCredential()?.choice ?? null : null;
