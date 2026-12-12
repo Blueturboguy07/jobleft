@@ -29,10 +29,11 @@ test('JL-network-19: after a refusal the card says so until the limit starts aga
   assert.equal(dailyLimitText(base, now), null, 'an older wallet without the field shows nothing');
 });
 
-test('JL-v2-5: a $0.00 balance on an unlinked computer says linking gives $0.05 once; a linked one says add money; never "credits"', async () => {
+test('JL-v2-5: a $0.00 balance on an unlinked computer says to link it; a linked one says add money; no free amount, never "credits"', async () => {
   const { zeroBalanceText } = await import('../src/lib/dailyLimit.ts');
   const fresh = zeroBalanceText({ ...base, balanceMicros: 0, starterRemainingMicros: null, claimState: 'anonymous', week: { usedMicros: 0, budgetMicros: null, resetsAt: null } })!;
-  assert.match(fresh, /Link this computer to your publik account for \$0\.05 of free use, once/);
+  assert.match(fresh, /Link this computer to your publik account, or add money at publik/);
+  assert.doesNotMatch(fresh, /\$0\.05|free use/, 'blind test r2: no free amount that publik may not give');
   assert.match(fresh, /\$0\.00/);
   const spent = zeroBalanceText({ ...base, balanceMicros: 0, starterRemainingMicros: 0, claimState: 'claimed' })!;
   assert.doesNotMatch(spent, /\$0\.05/);

@@ -21,7 +21,7 @@ export const PUBLIK_DEFAULT_MODEL = 'publik-balanced';
 
 /** The disclosure, shown before connecting (version PUBLIK_DISCLOSURE_VERSION). Two sentences. */
 export const PUBLIK_DISCLOSURE = [
-  'jobleft can send its AI requests to the publik API: each request is priced per use and paid in dollars from your publik balance. Your balance starts at $0.00; linking a publik account gives $0.05 of free use, once.',
+  'jobleft can send its AI requests to the publik API: each request is priced per use and paid in dollars from your publik balance.',
   'Your prompts go through publik\'s servers to the AI model\'s provider, publik does not train on them, and you can change to a local model or your own key at any time.',
 ] as const;
 
@@ -211,6 +211,11 @@ export class PublikClient {
       if (o === new URL(this.baseUrl).origin || o === PUBLIK_SITE) return base;
     } catch { /* keep the configured address */ }
     return this.baseUrl;
+  }
+
+  /** True when Sign in with publik stored "publik" as how this app pays for AI (the gate does at first start). */
+  chosenAtSignIn(): boolean {
+    return this.connectedCredential() !== null;
   }
 
   /** Connected = signed in and the person chose to pay for AI with the publik plan (the module's choice "publik"). */

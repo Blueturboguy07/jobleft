@@ -19,7 +19,7 @@ import { IconSparkle } from './Icons.tsx';
 
 /** The two-sentence disclosure (version 1). Its words are what the person accepts; change them with the version. */
 export const DISCLOSURE = [
-  'jobleft can send its AI requests to the publik API: each request is priced per use and paid in dollars from your publik balance. Your balance starts at $0.00; linking a publik account gives $0.05 of free use, once.',
+  'jobleft can send its AI requests to the publik API: each request is priced per use and paid in dollars from your publik balance.',
   "Your prompts go through publik's servers to the AI model's provider, publik does not train on them, and you can change to a local model or your own key at any time.",
 ];
 export const DISCLOSURE_VERSION = 1;

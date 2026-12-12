@@ -127,7 +127,14 @@ export class AiEngine {
 
   /** Provider settings (never the key: only its last 4 characters). */
   settings(): AiSettings {
-    const s = this.store.load();
+    let s = this.store.load();
+    // Sign in with publik stores "publik" as how this app pays for AI (no pay screen at start). A provider the person
+    // never chose takes that answer once, so the app never says "publik is not your AI provider now" right after
+    // "Continue with publik" (blind test r2). A provider the person chose or cleared stays as it is.
+    if (s.provider === null && s.updatedAt === null && this.publik.chosenAtSignIn()) {
+      s = { ...s, provider: 'publik', model: PUBLIK_DEFAULT_MODEL, updatedAt: nowIso() };
+      this.saveSettings(s);
+    }
     const slot = this.keySlot(s);
     const hints = this.engineState().keyHints;
     const has = slot !== null && Object.prototype.hasOwnProperty.call(hints, slot);
