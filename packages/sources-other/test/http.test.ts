@@ -130,6 +130,15 @@ test('secrets never appear in an error text', async () => {
   } finally { await s.close(); }
 });
 
+/**
+ * The rule the pacers keep: requests to one host at least 1 second apart. MIN_GAP_MS books 100 ms more to absorb
+ * jitter (connection setup, timer wake-up, and the commit time of a late request's "sent" write), so a gap measured
+ * at the waiter can be up to 100 ms under the booking and still keep the rule. Timing checks on shared CI runners
+ * check the rule; a real fault (requests that bunch, or any gap under 1 second) still fails.
+ */
+const RULE_MS = 1000;
+assert.ok(MIN_GAP_MS - RULE_MS === 100, 'MIN_GAP_MS books 100 ms of jitter above the 1-second rule');
+
 test('pacing: two processes sharing the database never send to one host less than 1 second apart', async () => {
   const dir = tempDir();
   let a: DatabaseSync | undefined, b: DatabaseSync | undefined;
@@ -142,9 +151,10 @@ test('pacing: two processes sharing the database never send to one host less tha
     await Promise.all([0, 1, 2].map(async (i) => { await (i % 2 ? pb : pa).wait('feed.example', 0); times.push(Date.now()); }));
     times.sort((x, y) => x - y);
     // The booked slots are 1100 ms apart; what is measured here is when each waiter woke, so event-loop latency on
-    // a busy shared runner (Windows) shows up as a shorter measured gap. Still well over a second on a quiet machine.
-    const slack = process.platform === 'win32' ? 400 : 15;
-    for (let i = 1; i < times.length; i++) assert.ok(times[i]! - times[i - 1]! >= MIN_GAP_MS - slack, `gap ${times[i]! - times[i - 1]!}`);
+    // a busy shared runner shows up as a shorter measured gap. The check is the rule itself (RULE_MS, 1 second), not
+    // the booking: see RULE_MS. Windows keeps its wider allowance (15.6 ms clock steps, slow commits).
+    const floor = process.platform === 'win32' ? MIN_GAP_MS - 400 : RULE_MS;
+    for (let i = 1; i < times.length; i++) assert.ok(times[i]! - times[i - 1]! >= floor, `gap ${times[i]! - times[i - 1]!}`);
     // A different host is not held up.
     const t0 = Date.now();
     await pa.wait('other.example', 0);
@@ -154,9 +164,11 @@ test('pacing: two processes sharing the database never send to one host less tha
 
 test('a stalled event loop never bunches requests: each one goes a full gap after the one that really left last', async () => {
   const stall = (ms: number) => { const end = Date.now() + ms; while (Date.now() < end) { /* the computer is busy */ } };
-  // Measured when each wait returns. On Windows a late request's start is written before its commit, which took up
-  // to ~290 ms on a loaded runner (tag v0.1.5 run: one gap of 814 ms); the old pacers sent 1 ms apart.
-  const slack = process.platform === 'win32' ? 500 : 20;
+  // Measured when each wait returns. A late request's start is written before its commit, so the measured gap is
+  // short by one commit time: ~33 ms on a busy macOS/Linux runner (main, Dec 2026: "gap 1067 ms"), up to ~290 ms on
+  // a loaded Windows runner (tag v0.1.5 run: one gap of 814 ms). The check is the rule (RULE_MS), not the booking;
+  // the old pacers sent 1 ms apart, which still fails by far.
+  const floor = process.platform === 'win32' ? MIN_GAP_MS - 500 : RULE_MS;
   const dir = tempDir();
   const db = new DatabaseSync(join(dir, 'pace.db')); migrateSourcesOther(db);
   try {
@@ -166,13 +178,13 @@ test('a stalled event loop never bunches requests: each one goes a full gap afte
       stall(MIN_GAP_MS + 200); // both slots are over when the event loop runs again
       await all;
       times.sort((x, y) => x - y);
-      assert.ok(times[1]! - times[0]! >= MIN_GAP_MS - slack, `${name}: gap ${times[1]! - times[0]!} ms`);
+      assert.ok(times[1]! - times[0]! >= floor, `${name}: gap ${times[1]! - times[0]!} ms`);
       // The last booking that woke late moves the next slot back: the next request still keeps the full gap.
       const before = Date.now();
       const late = p.wait('stall2.example', 0); stall(300); await late;
       const woke = Date.now();
       await p.wait('stall2.example', 0);
-      assert.ok(Date.now() - woke >= MIN_GAP_MS - slack, `${name}: after a late wake the next one came ${Date.now() - woke} ms later`);
+      assert.ok(Date.now() - woke >= floor, `${name}: after a late wake the next one came ${Date.now() - woke} ms later`);
       assert.ok(woke - before < MIN_GAP_MS, `${name}: the late last booking went at once`);
     }
   } finally { db.close(); cleanup(dir); }

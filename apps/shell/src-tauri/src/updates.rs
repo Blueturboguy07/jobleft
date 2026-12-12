@@ -17,6 +17,8 @@
 //!   Install" stops the local service (node.exe must not hold its files) and runs the installer in passive mode (a
 //!   progress bar, no questions): it closes the app, updates it and opens it again. Nothing restarts without a yes.
 //! - A background check that fails writes to stderr only. A manual check shows the error.
+//! - jobleft (macOS): when the app runs from a read-only place (App Translocation, a dmg), the update question and a
+//!   failed install say in plain words to move jobleft to Applications and offer the move (move_to_apps.rs).
 //!
 //! Build-time override: `PUBLIK_UPDATE_ENDPOINT` (one URL or a comma-separated list, read with `option_env!`)
 //! replaces the endpoints in tauri.conf.json, so a test build can use a test feed.
@@ -253,6 +255,19 @@ fn ask_to_restart(app: &AppHandle, version: &str) {
     if ASKING.swap(true, Ordering::SeqCst) {
         return;
     }
+    // jobleft (macOS): from a read-only place (App Translocation, a dmg) the update cannot be installed. The question
+    // then says so in plain words and offers the move to Applications (move_to_apps.rs); after the move jobleft starts
+    // again from there and offers the update again.
+    #[cfg(target_os = "macos")]
+    if pending_install() && !can_replace_in_place() && crate::move_to_apps::needed() {
+        ASKING.store(false, Ordering::SeqCst);
+        use crate::move_to_apps as m;
+        if !m::offer(app, m::update_ready_message(version), "Move to Applications", before_restart) {
+            // The move was offered already this start: plain words only.
+            tell(app, &m::update_ready_plain(version), false);
+        }
+        return;
+    }
     let (message, yes) = if cfg!(windows) {
         (format!("{APP_NAME} {version} is ready. {APP_NAME} closes, installs it and opens again."), "Restart and Install")
     } else if pending_install() {
@@ -279,7 +294,17 @@ fn ask_to_restart(app: &AppHandle, version: &str) {
             if restart {
                 if let Err(e) = restart_into_update(&handle) {
                     eprintln!("updates: {e}");
-                    tell(&handle, &format!("{APP_NAME} could not install the update.\n\n{e}"), true);
+                    // jobleft: a read-only place gets plain words and the move, not the raw error (move_to_apps.rs).
+                    use crate::move_to_apps as m;
+                    if m::is_read_only_error(&e) && m::needed() {
+                        if !m::offer(&handle, m::update_failed_message(), "Move to Applications", before_restart) {
+                            tell(&handle, &m::update_failed_plain(), true);
+                        }
+                    } else if m::is_read_only_error(&e) {
+                        tell(&handle, &format!("{APP_NAME} could not install the update, because its folder is read-only.\n\nDrag {APP_NAME} to the Applications folder in Finder, then open it from there."), true);
+                    } else {
+                        tell(&handle, &format!("{APP_NAME} could not install the update.\n\n{e}"), true);
+                    }
                 }
             }
         });
@@ -350,6 +375,7 @@ pub fn run_self_test(app: &AppHandle, mode: String) {
         #[cfg(target_os = "macos")]
         {
             report["in_place"] = can_replace_in_place().into();
+            report["move_to_applications_needed"] = crate::move_to_apps::needed().into();
         }
         let code = match mode.as_str() {
             "version" => {
