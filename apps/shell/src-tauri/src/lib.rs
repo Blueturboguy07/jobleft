@@ -9,6 +9,9 @@
 //!   instance).
 //! - Updates (src/updates.rs, docs/updates.md): a signed update is checked 10 s after launch and once a day, and on
 //!   "Check for Updates…". Before the new version takes over, the local service stops (`updates::on_before_restart`).
+//! - macOS: when jobleft runs from another folder than Applications, it offers "Move to Applications" (with "Not
+//!   now") once per start; after the move it starts again from there (src/move_to_apps.rs). `JOBLEFT_NO_MOVE_PROMPT=1`
+//!   turns the question off.
 //! - Notifications: `GET /api/v1/notifications` every minute; each one shown goes through Notification Center
 //!   (`osascript`) and is acked.
 //! - Quit (menu bar or Cmd-Q): SIGTERM to the server, wait up to 5 s, then exit. If the shell dies, the server sees
@@ -25,6 +28,7 @@
 //! written to `run/probe.json`), `PUBLIK_UPDATE_SELF_TEST` (the updater's self-test, src/updates.rs; with
 //! `PUBLIK_UPDATE_SELF_TEST_SIDECAR=1` the local service starts first, see `self_test_sidecar`).
 
+pub mod move_to_apps;
 pub mod updates;
 
 use std::fs;
@@ -417,6 +421,13 @@ fn watch_term(app: &AppHandle) {
     });
 }
 
+/// The move to Applications (move_to_apps.rs): the local service stops as on Quit; the move module then exits.
+fn stop_for_move(app: &AppHandle) {
+    let shell = app.state::<Shell>();
+    *shell.quitting.lock().unwrap() = true;
+    stop_server(&shell);
+}
+
 fn quit(app: &AppHandle) {
     let shell = app.state::<Shell>();
     {
@@ -636,6 +647,9 @@ pub fn run() {
 
             // SIGTERM or Ctrl-C (a `kill`, a logout, a test) quits the same way the menu bar item does.
             watch_term(&handle);
+
+            // macOS: outside Applications, offer the move once per start (the window is open now).
+            move_to_apps::offer_at_start(&handle, stop_for_move);
 
             // 3. Every minute: the last-check line, the pause label, and notifications to show.
             let token2 = shell.token.clone();
