@@ -18,11 +18,21 @@ test('two clients with separate pacers on one database still space requests to a
     const a = createBoardHttp({ pacer: p1, hostMap: mock.hostMap });
     const b = createBoardHttp({ pacer: p2, hostMap: mock.hostMap });
     const url = 'https://boards-api.greenhouse.io/v1/boards/acme/jobs?content=true';
+    // Warm up the HTTP client outside the measured part. This is the first test of its file, so the first request of a
+    // new process: fetch loads and compiles its parts then (once per process). On a loaded Windows runner that one-time
+    // stall held the first paced request back after its slot until the next slot came, and the two arrived together
+    // ("gap 2 ms", "gap 1 ms"; 2 of 40 CI runs, Windows only). It is process start-up, not the shared schedule that
+    // this test checks; two pacers that do not share the schedule still send pairs 0-2 ms apart and fail.
+    const host = mock.hostMap['boards-api.greenhouse.io']!;
+    await fetch(`${host}/robots.txt`, { headers: { 'user-agent': USER_AGENT } }).then((r) => r.arrayBuffer());
+    const from = mock.log.length;
     await Promise.all([...Array(4)].flatMap(() => [a.getJson(url), b.getJson(url)]));
-    const times = mock.log.filter((e) => e.host === 'boards-api.greenhouse.io').map((e) => e.at).sort((x, y) => x - y);
+    const log = mock.log.slice(from);
+    const times = log.filter((e) => e.host === 'boards-api.greenhouse.io').map((e) => e.at).sort((x, y) => x - y);
     // Windows timers can wake a few ms before Date.now() says so (15.6 ms clock granularity); a little slack there.
     const slack = process.platform === 'win32' ? 200 : 0; // shared runners: the first waiter wakes late, the gap measures wake times
-    for (let i = 1; i < times.length; i++) assert.ok(times[i]! - times[i - 1]! >= 250 - slack, `gap ${times[i]! - times[i - 1]!} ms`);
+    const gaps = times.slice(1).map((t, i) => t - times[i]!);
+    for (const g of gaps) assert.ok(g >= 250 - slack, `gaps ${gaps.join(', ')} ms`);
     for (const e of mock.log) assert.equal(e.headers['user-agent'], USER_AGENT);
   } finally { p1.close(); p2.close(); await mock.close(); rmSync(dir, { recursive: true, force: true }); }
 });
