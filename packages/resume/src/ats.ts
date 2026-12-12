@@ -5,7 +5,7 @@
 // the total; a "critical" one costs 15; an "optional" one is advice and costs nothing.
 
 import { createHash } from 'node:crypto';
-import type { AtsReport } from '@jobleft/contracts';
+import type { AtsReport, ResumeDocument } from '@jobleft/contracts';
 import { nowIso } from '@jobleft/contracts';
 import { findDateRange } from './import/dates.ts';
 import { dropPageFurniture, findGutterForPage, pdfPageLines, type SrcLine } from './import/lines.ts';
@@ -37,6 +37,8 @@ function scoreOf(findings: Finding[]): number {
   for (const p of Object.keys(WEIGHTS) as Part[]) total += (WEIGHTS[p] * part[p]) / 100;
   let score = Math.round(total);
   for (const f of findings) if (f.cap !== undefined) score = Math.min(score, f.cap);
+  // A full score means "nothing to fix": the check never gives 100 while it lists an issue (blind test r2).
+  if (findings.length) score = Math.min(score, 99);
   return Math.max(0, Math.min(100, score));
 }
 
@@ -55,10 +57,21 @@ function report(bytes: Uint8Array, findings: Finding[]): AtsReport {
 
 const q = (s: string, n = 60) => `"${s.length > n ? s.slice(0, n - 1) + '…' : s}"`;
 
-/** Grades the exact PDF bytes (same file, same score and findings). */
-export async function atsCheckPdf(bytes: Uint8Array): Promise<AtsReport> {
+const piece = (s: string | null | undefined) => !s || s.replace(/[^\p{L}\p{N}]/gu, '').length < 2;
+
+/**
+ * Grades the exact PDF bytes (same file, same score and findings). With `document` (jobleft's own export), the
+ * entries are also checked as the person wrote them: a reader that merges an undated entry into the job above it
+ * would not see that the entry has no employer, no title or no dates.
+ */
+export async function atsCheckPdf(bytes: Uint8Array, opts: { document?: ResumeDocument } = {}): Promise<AtsReport> {
   const findings: Finding[] = [];
   const add = (f: Finding) => { if (!findings.some((x) => x.id === f.id)) findings.push(f); };
+  const items = (opts.document?.sections ?? []).filter((s) => s.kind === 'experience').flatMap((s) => s.items);
+  const noName = items.filter((i) => piece(i.heading) || piece(i.subheading));
+  if (noName.length) add({ id: 'entries-incomplete', rule: 'entry_without_employer_or_title', severity: 'critical', part: 'sections', message: 'Some jobs have no employer or no job title that systems can read.', evidence: noName.slice(0, 3).map((i) => `${q(i.subheading || '(no title)', 30)} at ${q(i.heading || '(no employer)', 30)}`).join('; ') + '.' });
+  const noDates = items.filter((i) => !i.startDate && !i.endDate && !i.current);
+  if (noDates.length) add({ id: 'dates-missing', rule: 'jobs_without_dates', severity: 'critical', part: 'dates', message: 'Some jobs have no dates that systems can read.', evidence: `${noDates.slice(0, 3).map((i) => q(i.heading || i.subheading || '(no name)', 30)).join(', ')}.` });
   if (bytes.byteLength === 0) {
     add({ id: 'file-empty', rule: 'file_empty', severity: 'urgent', part: 'text', cap: 0, message: 'The file is empty.', evidence: '0 bytes' });
     return report(bytes, findings);
@@ -132,6 +145,14 @@ export async function atsCheckPdf(bytes: Uint8Array): Promise<AtsReport> {
   // A file can be easy to read and still hold almost nothing to match: a grade of A must never mean "ready to send"
   // for a resume with no work history and no education, or only a few lines (JL-resume-8).
   if (!kinds.has('experience') && !kinds.has('education') && parsed.counts.jobs === 0) add({ id: 'content-thin', rule: 'no_history', severity: 'urgent', part: 'sections', cap: 69, message: 'The resume shows no work history and no education, so systems and recruiters find little to match. Add them before you send it.', evidence: `Headings found: ${seenHeads}. Jobs read: 0.` });
+  // Blind test r2: a resume with "(employer not read)" entries, a job named "y" and a bullet "nt" got 100 of 100.
+  // Placeholder text where a fact belongs, entries with no employer or no title, and word pieces as bullets are errors.
+  const holders = allText.match(/\((?:employer|title|school|project name|company|degree)[^()]{0,20} not read\)/gi) ?? [];
+  if (holders.length) add({ id: 'content-placeholder', rule: 'placeholder_text', severity: 'urgent', part: 'sections', cap: 59, message: 'The resume holds placeholder text where a job title, an employer or a school belongs. Fix these entries before you send it.', evidence: `${holders.length} placeholder${holders.length === 1 ? '' : 's'}, for example ${q(holders[0]!)}.` });
+  const incomplete = parsed.profile.work.filter((w) => piece(w.company) || piece(w.title));
+  if (incomplete.length) add({ id: 'entries-incomplete', rule: 'entry_without_employer_or_title', severity: 'critical', part: 'sections', message: 'Some jobs have no employer or no job title that systems can read.', evidence: incomplete.slice(0, 3).map((w) => `${q(w.title || '(no title)', 30)} at ${q(w.company || '(no employer)', 30)}`).join('; ') + '.' });
+  const pieces = parsed.profile.work.flatMap((w) => w.bullets).filter((b) => b.trim() && b.replace(/[^\p{L}\p{N}]/gu, '').length < 4 && !/^\d/.test(b.trim()));
+  if (pieces.length) add({ id: 'bullets-fragments', rule: 'word_piece_bullets', severity: 'critical', part: 'text', message: 'Some bullet lines are only a piece of a word, not a sentence.', evidence: `${pieces.length} line${pieces.length === 1 ? '' : 's'}, for example ${q(pieces[0]!.trim(), 20)}.` });
   const wordCount = allText.split(/\s+/).filter((w) => /\p{L}/u.test(w)).length;
   if (wordCount < 80) add({ id: 'content-short', rule: 'very_short', severity: 'critical', part: 'text', message: 'The resume is very short. Systems match on the words it holds.', evidence: `${wordCount} words.` });
 

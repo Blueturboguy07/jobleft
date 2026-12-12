@@ -472,3 +472,50 @@ test('a resume from the profile follows profile edits (renames, removals, new en
     assert.deepEqual(s.svc.get(c.id)!.document.sections, cSaved, 'C is the person\'s own now: nothing changes in it');
   } finally { s.done(); }
 });
+
+test('blind test r2: an upload whose facts the profile took is tailored from the corrected profile; the upload changes only on request', async () => {
+  const s = setup();
+  try {
+    const { resume, proposedProfile } = await s.svc.import(read('jordan-one-column.pdf'), 'jordan-one-column.pdf', 'application/pdf');
+    // Setup adopts the file's facts (same entry ids), then the person corrects what the reader got wrong.
+    const adopted = { id: 'default', ...structuredClone(proposedProfile), version: 'v1', updatedAt: '2026-09-25T12:00:00.000Z' } as Profile;
+    s.setProfile(adopted);
+    assert.equal(s.svc.get(resume.id)!.profileDiffers, false, 'nothing to offer while the profile says what the file says');
+    const fixed = structuredClone(adopted);
+    fixed.work[0]!.title = 'Senior Software Engineer';
+    fixed.work[0]!.bullets = fixed.work[0]!.bullets.slice(1);
+    s.setProfile(fixed);
+    const upload = s.svc.get(resume.id)!;
+    assert.equal(upload.profileDiffers, true, 'the screen offers "Update this resume from my profile"');
+    const exp = (d: typeof upload.document) => d.sections.find((x) => x.kind === 'experience')!.items[0]!;
+    assert.equal(exp(upload.document).subheading, 'Software Engineer', 'a profile save never rewrites the upload (JL-resume-1)');
+    const p = await s.svc.tailor(resume.id, J_FIT().id, { useAi: false });
+    const v = s.svc.accept(resume.id, p.id, p.changes.map((c) => c.id));
+    assert.equal(exp(v.document).subheading, 'Senior Software Engineer', 'the tailored version starts from the corrected profile');
+    assert.deepEqual(exp(v.document).bullets.length, fixed.work[0]!.bullets.length);
+    assert.equal(exp(s.svc.get(resume.id)!.document).subheading, 'Software Engineer', 'the upload stays as it is');
+    // The person asks for it: the upload takes the profile's facts.
+    const updated = s.svc.update(resume.id, { fromProfile: true });
+    assert.equal(exp(updated.document).subheading, 'Senior Software Engineer');
+    assert.equal(updated.profileDiffers, false);
+    assert.throws(() => s.svc.update(v.id, { fromProfile: true }), (e: unknown) => e instanceof ResumeError && e.code === 'bad_request');
+  } finally { s.done(); }
+});
+
+test('an upload the person edited is theirs: tailoring starts from their edits, not from the profile', async () => {
+  const s = setup();
+  try {
+    const { resume, proposedProfile } = await s.svc.import(read('jordan-one-column.pdf'), 'jordan-one-column.pdf', 'application/pdf');
+    const adopted = { id: 'default', ...structuredClone(proposedProfile), version: 'v1', updatedAt: '2026-09-25T12:00:00.000Z' } as Profile;
+    s.setProfile(adopted);
+    const doc = structuredClone(s.svc.get(resume.id)!.document);
+    doc.sections = doc.sections.filter((x) => x.kind !== 'projects');
+    s.svc.update(resume.id, { document: doc });
+    const fixed = structuredClone(adopted);
+    fixed.work[0]!.title = 'Senior Software Engineer';
+    s.setProfile(fixed);
+    const p = await s.svc.tailor(resume.id, J_FIT().id, { useAi: false });
+    const v = s.svc.accept(resume.id, p.id, p.changes.map((c) => c.id));
+    assert.ok(!v.document.sections.some((x) => x.kind === 'projects'), 'the removed section stays removed');
+  } finally { s.done(); }
+});

@@ -486,6 +486,9 @@
       "type": "string",
       "format": "date-time",
       "description": "RFC 3339 date-time, UTC (\"Z\")"
+    },
+    "profileDiffers": {
+      "type": "boolean"
     }
   },
   "required": [

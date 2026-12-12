@@ -84,6 +84,12 @@ export const ResumeSchema = named(obj({
   atsReport: nullable(AtsReportSchema),
   createdAt: IsoDateTimeSchema,
   updatedAt: IsoDateTimeSchema,
+}, {
+  /**
+   * An uploaded base resume whose facts the profile took: true when the profile now says something else (the person
+   * corrected the file read in the profile). The screen then offers "Update this resume from my profile".
+   */
+  profileDiffers: bool(),
 }), 'Resume', 'A base resume or a tailored version');
 
 /** A fact in a draft that does not trace to the Profile. A draft with violations is never "ready". */

@@ -138,6 +138,19 @@ export function ResumeEditor({ id }: { id: string }) {
       ui.message?.success('Resume saved.');
     } catch (e) { setErr(e as UiError); } finally { setBusy(null); }
   };
+  // Blind test r2: the person fixed the file read in the profile; this puts those fixes into the upload, on request.
+  const fromProfile = async () => {
+    if (dirty) { ui.message?.info('Save or undo your changes first.'); return; }
+    setBusy('save'); setErr(null);
+    try {
+      const n = await call('updateResume', { params: { resumeId: id }, body: { fromProfile: true } });
+      setCached<Resume>(`resume:${id}`, () => n);
+      setDoc(structuredClone(n.document));
+      openedAt.current = n.updatedAt;
+      invalidate('resumes');
+      ui.message?.success('This resume now shows your profile.');
+    } catch (e) { setErr(e as UiError); } finally { setBusy(null); }
+  };
   const ats = async () => {
     if (dirty) { ui.message?.info('Save your changes first, so the check grades what you see.'); return; }
     setBusy('ats'); setErr(null);
@@ -231,6 +244,11 @@ export function ResumeEditor({ id }: { id: string }) {
             {res.kind === 'base' && <p className="jl-small jl-muted">{res.file
               ? `Made from your file ${res.file.fileName}. The rest is yours: a profile change never rewrites it.`
               : 'Made from your profile. Until you save a change here it shows your latest profile facts; once you save one, it stays as you wrote it.'}</p>}
+            {res.kind === 'base' && res.profileDiffers && (
+              <Alert type="info" showIcon style={{ marginTop: 8 }}
+                message="Your profile has changes that this resume does not show."
+                action={<Button size="small" loading={busy === 'save'} onClick={() => { void fromProfile(); }}>Update this resume from my profile</Button>} />
+            )}
           </header>
           {doc.sections.map((s, i) => (
             <section key={s.id} style={{ display: 'flex', flexDirection: 'column', gap: 8 }} aria-label={s.title || 'Section'}>

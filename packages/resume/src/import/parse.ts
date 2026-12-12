@@ -423,7 +423,7 @@ function parseEducationEntry(e: Entry, index: number, warnings: string[]): Educa
   if (!school) warnings.push(`Education entry ${index + 1}: the school name was not found in "${squash(all.join(' '))}".`);
   return {
     id: stableId('e', school ?? '', degree ?? '', String(index)),
-    school: school ?? '(school not read)',
+    school: school ?? '',
     degree, major: major ? major.replace(/[.,]$/, '') : null, gpa,
     startDate: dr?.start ?? null,
     endDate: dr?.current ? null : dr?.end ?? null,
@@ -445,7 +445,7 @@ function parseProjectEntry(e: Entry, index: number): ProjectEntry {
   if (!description && bullets.length && e.bullets.length && !bullets[0]!.match(/^[A-Z][a-z]+ed\b/)) description = null;
   return {
     id: stableId('p', parts[0] ?? '', String(index)),
-    name: parts[0] ?? '(project name not read)',
+    name: parts[0] ?? '',
     description, url,
     startDate: dr?.start ?? null, endDate: dr?.current ? null : dr?.end ?? null,
     bullets,
