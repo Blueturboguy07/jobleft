@@ -53,7 +53,7 @@ test('balance too low: one plain message, exactly one link, no retry, works agai
     let err: AiError | null = null;
     try { await collect(engine.client().chat({ messages: [{ role: 'user', content: 'my typed message' }] })); } catch (e) { err = e as AiError; }
     assert.equal(err?.code, 'insufficient_balance');
-    assert.match(err!.message, /balance ran out \(\$0\.00 left\)/);
+    assert.match(err!.message, /balance is too low for this step \(\$0\.00 left\)/);
     assert.doesNotMatch(err!.message, /credit|402|quota/i);
     const api = toApiError(err);
     assert.equal(api.status, 402);

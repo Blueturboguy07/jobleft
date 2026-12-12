@@ -121,7 +121,7 @@ export function createBridgeClient(cfg: BridgeConfig, opts: BridgeOptions = {}):
       const b = (body as { error?: { add_credit_url?: string; top_up_url?: string; link?: string } } | null)?.error;
       const url = b?.top_up_url ?? b?.add_credit_url ?? b?.link ?? null;
       const left = balance !== null ? ` (${(Math.max(0, balance) / 1e6).toLocaleString('en-US', { style: 'currency', currency: 'USD' })} left)` : '';
-      throw new AiError('insufficient_balance', `Your publik balance ran out${left}. Add money, then draft again.`, url && /^https?:\/\//.test(url) ? url : null);
+      throw new AiError('insufficient_balance', `Your publik balance is too low for this draft${left}. Add money, then draft again.`, url && /^https?:\/\//.test(url) ? url : null);
     }
     if (res.status === 401 || res.status === 403) throw new AiError('key_refused', `The AI server at ${origin} refused the request (${res.status}).`);
     if (res.status === 404) throw new AiError('model_not_found', `The AI server at ${origin} has no model "${model}".`);

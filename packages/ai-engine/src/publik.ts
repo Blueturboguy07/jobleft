@@ -451,7 +451,7 @@ export class PublikClient {
       }
       const amount = available !== null ? formatDollars(available) : null;
       const first = available !== null && available <= 0
-        ? `Your publik balance ran out (${amount} left).`
+        ? `Your publik balance is too low for this step (${amount} left).`
         : amount !== null
           ? `Your publik balance is too low for this request (${amount} left).`
           : 'Your publik balance is too low for this request.';

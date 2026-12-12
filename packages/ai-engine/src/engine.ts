@@ -520,7 +520,7 @@ export class AiEngine {
     if (!wallet) return { ok: false, problem: 'other', message: 'publik is connected, but it did not say the balance. Check again in a minute.', models, checkedAt };
     if (wallet.balanceMicros <= 0) {
       const next = wallet.claimState === 'anonymous' ? 'Link this computer and pick a plan at the link below' : 'Add a plan or a pack at the link below';
-      return { ok: false, problem: 'balance_too_low', message: `Your publik balance ran out (${formatDollars(wallet.balanceMicros)} left). ${next}.`, models, checkedAt, link: { label: 'Add money', url: wallet.topUpUrl } };
+      return { ok: false, problem: 'balance_too_low', message: `Your publik balance is too low for AI steps (${formatDollars(wallet.balanceMicros)} left). ${next}.`, models, checkedAt, link: { label: 'Add money', url: wallet.topUpUrl } };
     }
     if (model === 'publik-smart' && wallet.claimState === 'anonymous') {
       return { ok: false, problem: 'other', message: 'publik-smart needs a publik account linked to this computer. Link this computer at the link below, or choose publik-balanced.', models, checkedAt, link: { label: 'Link this computer', url: wallet.claimUrl ?? wallet.topUpUrl } };
