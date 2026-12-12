@@ -322,6 +322,26 @@ pub fn needed() -> bool {
 /// Set when the move was offered in this start (by the start question or an update question).
 static OFFERED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
+/// Set while the move question (or the message after a failed move) is on the screen.
+static OPEN: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// Runs `then` when no move question is on the screen: at once, or on another thread after "Not now" (or after the
+/// message of a failed move). After the move jobleft quits, so `then` does not run. The update message uses this, so
+/// that it comes after the move question and not on top of it.
+pub fn after_question(then: impl FnOnce() + Send + 'static) {
+    use std::sync::atomic::Ordering::SeqCst;
+    if !OPEN.load(SeqCst) {
+        then();
+        return;
+    }
+    std::thread::spawn(move || {
+        while OPEN.load(SeqCst) {
+            std::thread::sleep(std::time::Duration::from_millis(300));
+        }
+        then();
+    });
+}
+
 /// The question at start. Call after the window opens.
 pub fn offer_at_start(app: &AppHandle, stop: Stop) {
     let Some(plan) = plan() else { return };
@@ -342,6 +362,7 @@ pub fn offer(app: &AppHandle, message: String, yes: &str, stop: Stop) -> bool {
         return false;
     }
     let handle = app.clone();
+    OPEN.store(true, std::sync::atomic::Ordering::SeqCst);
     app.dialog()
         .message(message)
         .title("jobleft")
@@ -350,6 +371,7 @@ pub fn offer(app: &AppHandle, message: String, yes: &str, stop: Stop) -> bool {
         .show(move |go| {
             if !go {
                 eprintln!("move: not now");
+                OPEN.store(false, std::sync::atomic::Ordering::SeqCst);
                 return;
             }
             if let Err(e) = move_and_restart(&handle, stop) {
@@ -362,7 +384,7 @@ pub fn offer(app: &AppHandle, message: String, yes: &str, stop: Stop) -> bool {
                     ))
                     .title("jobleft")
                     .kind(MessageDialogKind::Error)
-                    .show(|_| {});
+                    .show(|_| OPEN.store(false, std::sync::atomic::Ordering::SeqCst));
             }
         });
     true
@@ -450,5 +472,19 @@ mod tests {
             assert!(!m.contains("?") && !m.contains("os error") && !m.contains("Read-only"), "{m}");
         }
         assert!(update_ready_message("0.1.13").starts_with("jobleft 0.1.13 is ready."));
+    }
+
+    #[test]
+    fn the_update_message_waits_for_the_move_question() {
+        use std::sync::atomic::Ordering::SeqCst;
+        let (tx, rx) = std::sync::mpsc::channel();
+        let now = tx.clone();
+        after_question(move || now.send("at once").unwrap());
+        assert_eq!(rx.recv_timeout(std::time::Duration::from_secs(1)), Ok("at once"));
+        OPEN.store(true, SeqCst);
+        after_question(move || tx.send("after").unwrap());
+        assert!(rx.recv_timeout(std::time::Duration::from_millis(700)).is_err(), "it must wait while the question is open");
+        OPEN.store(false, SeqCst);
+        assert_eq!(rx.recv_timeout(std::time::Duration::from_secs(2)), Ok("after"));
     }
 }
