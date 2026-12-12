@@ -15,20 +15,18 @@ test('two clients with separate pacers on one database still space requests to a
   const db = join(dir, 'p.db');
   const p1 = new SqlitePacer(db, 300), p2 = new SqlitePacer(db, 300);
   try {
-    const a = createBoardHttp({ pacer: p1, hostMap: mock.hostMap });
-    const b = createBoardHttp({ pacer: p2, hostMap: mock.hostMap });
+    // Measured where the pacer hands a request to fetch, not where the mock server logs it: the mock server runs in
+    // this process, so a stall of the event loop (a slow SQLite commit on a Windows runner) delays its record of one
+    // request until the next one arrives too ("gaps 672, 277, 304, 580, 645, 2, 356, 196 ms": a long gap, then 2 ms).
+    // The floor is unchanged; two pacers that do not share the schedule still send pairs 0-4 ms apart and fail.
+    const sent: number[] = [];
+    const fetchImpl: typeof fetch = (input, init) => { sent.push(Date.now()); return fetch(input, init); };
+    const a = createBoardHttp({ pacer: p1, hostMap: mock.hostMap, fetchImpl });
+    const b = createBoardHttp({ pacer: p2, hostMap: mock.hostMap, fetchImpl });
     const url = 'https://boards-api.greenhouse.io/v1/boards/acme/jobs?content=true';
-    // Warm up the HTTP client outside the measured part. This is the first test of its file, so the first request of a
-    // new process: fetch loads and compiles its parts then (once per process). On a loaded Windows runner that one-time
-    // stall held the first paced request back after its slot until the next slot came, and the two arrived together
-    // ("gap 2 ms", "gap 1 ms"; 2 of 40 CI runs, Windows only). It is process start-up, not the shared schedule that
-    // this test checks; two pacers that do not share the schedule still send pairs 0-2 ms apart and fail.
-    const host = mock.hostMap['boards-api.greenhouse.io']!;
-    await fetch(`${host}/robots.txt`, { headers: { 'user-agent': USER_AGENT } }).then((r) => r.arrayBuffer());
-    const from = mock.log.length;
     await Promise.all([...Array(4)].flatMap(() => [a.getJson(url), b.getJson(url)]));
-    const log = mock.log.slice(from);
-    const times = log.filter((e) => e.host === 'boards-api.greenhouse.io').map((e) => e.at).sort((x, y) => x - y);
+    assert.equal(sent.length, mock.log.filter((e) => e.host === 'boards-api.greenhouse.io').length, 'every request handed to fetch reached the host');
+    const times = sent.sort((x, y) => x - y);
     // Windows timers can wake a few ms before Date.now() says so (15.6 ms clock granularity); a little slack there.
     const slack = process.platform === 'win32' ? 200 : 0; // shared runners: the first waiter wakes late, the gap measures wake times
     const gaps = times.slice(1).map((t, i) => t - times[i]!);
