@@ -61,9 +61,21 @@ export interface JobTerm {
   level?: string;
 }
 
+/**
+ * A posting's general term that a named tool or a job title shows (blind test r2: the profile listed Salesforce and
+ * Zendesk, and the screens said "Not in your profile: CRM"; a "Customer Support Associate" was told the profile
+ * does not show customer service). The member is what the person wrote, so a match claims nothing new.
+ */
+const GROUP_FORMS: Record<string, string[]> = {
+  crm: ['Salesforce', 'HubSpot', 'Zendesk', 'Microsoft Dynamics', 'Dynamics 365', 'Zoho CRM', 'Pipedrive', 'Freshdesk', 'Intercom'],
+  'customer service': ['customer support', 'support specialist', 'support associate', 'support representative', 'customer success', 'help desk', 'client support'],
+};
+
 function formsFor(canonical: string, dict: SkillDictionary): JobTerm['forms'] {
   const all = new Set<string>([canonical, ...dict.aliases(canonical), ...skillForms(canonical)]);
-  return [...all].filter(Boolean).map((f) => ({ text: f, caseSensitive: isCaseSensitiveForm(canonical, f) }));
+  const forms = [...all].filter(Boolean).map((f) => ({ text: f, caseSensitive: isCaseSensitiveForm(canonical, f) }));
+  for (const m of GROUP_FORMS[canonical.toLowerCase()] ?? []) if (!all.has(m)) forms.push({ text: m, caseSensitive: false });
+  return forms;
 }
 
 /** The key terms of a job posting, in order of first appearance. */
@@ -100,7 +112,10 @@ export function jobTerms(job: Job, skills: SkillDictionary): JobTerm[] {
   if (job.statements.clearanceRequired === true && !seen.has('security clearance')) {
     add(text.length + 2, { term: 'Security clearance', key: 'security clearance', kind: 'certification', forms: formsFor('Security clearance', dict) });
   }
-  return found.sort((a, b) => a.at - b.at).map((f) => f.t);
+  // The employer's own name is not a skill the person lacks (blind test r2: "Figma - Not in your profile" on a job
+  // at Figma).
+  const employer = job.company.trim().toLowerCase();
+  return found.sort((a, b) => a.at - b.at).map((f) => f.t).filter((t) => !employer || t.key !== employer);
 }
 
 function findForm(text: string, t: JobTerm): string | null {
