@@ -38,10 +38,13 @@ test('a stalled event loop never bunches requests of two pacers on one database'
     await all;
     times.sort((x, y) => x - y);
     // Measured with Date.now() while timers run on another clock: a loaded Windows runner showed one gap of 202 ms
-    // here (the old pacers: 1 ms). The point is that the requests no longer leave together.
-    const slack = process.platform === 'win32' ? 150 : 20;
+    // here (the old pacers: 1 ms). The point is that the requests no longer leave together. A late request's start
+    // is written before its commit, so a measured gap is short by one commit time (a macOS runner: "gaps 330, 271").
+    // The app books 1100 ms for a 1-second rule (100 ms of jitter); with this 300 ms interval the same 100 ms gives
+    // a floor of 200 ms. Bunched requests (1-2 ms apart) still fail by far.
+    const floor = process.platform === 'win32' ? 300 - 150 : 300 - 100;
     const gaps = times.slice(1).map((t, i) => t - times[i]!);
-    for (const g of gaps) assert.ok(g >= 300 - slack, `gaps ${gaps.join(', ')} ms`);
+    for (const g of gaps) assert.ok(g >= floor, `gaps ${gaps.join(', ')} ms`);
   } finally { p1.close(); p2.close(); rmSync(dir, { recursive: true, force: true }); }
 });
 
