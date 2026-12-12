@@ -6,7 +6,7 @@ A job-search app that runs on your Mac. It reads employers' public job boards st
 
 ## Install
 
-1. Download `jobleft_<version>_aarch64.dmg` from the [latest release](https://github.com/Blueturboguy07/jobleft/releases/latest) (Apple silicon, macOS 14 or later).
+1. Download `jobleft_<version>_universal.dmg` from the [latest release](https://github.com/Blueturboguy07/jobleft/releases/latest) (Apple silicon or Intel, macOS 14 or later). Releases up to 0.1.11 have `jobleft_<version>_aarch64.dmg` (Apple silicon only).
 2. Open the disk image and drag **jobleft** to Applications.
 3. Open jobleft. It is signed and notarized, so there is no warning to click through.
 

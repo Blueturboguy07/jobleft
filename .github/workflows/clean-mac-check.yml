@@ -8,6 +8,9 @@ name: clean Mac check of a release file
 # publikhq.com is blocked on the runner: nothing reaches production. The app
 # opens with Sign in with publik; with publikhq.com blocked, the gate shows
 # "publik is not reachable" and waits, so the app stays up and sends nothing.
+# Two clean runners: Apple silicon (macos-15) and Intel (macos-15-intel). The release dmg is universal
+# (jobleft_<version>_universal.dmg) from 0.1.12 on, so both must pass. A release before that has only an Apple silicon
+# dmg (_aarch64): its Intel leg says so and checks nothing.
 
 on:
   workflow_dispatch:
@@ -27,7 +30,13 @@ env:
 
 jobs:
   check:
-    runs-on: macos-15 # the dmg is Apple silicon only (aarch64), as every jobleft release
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: macos-15, arch: arm64 }
+          - { os: macos-15-intel, arch: x64 }
+    runs-on: ${{ matrix.os }}
     timeout-minutes: 60
     steps:
       - name: Check out the clean-check tools
@@ -44,26 +53,48 @@ jobs:
       - name: Gatekeeper is on (negative control)
         run: bash control.sh
 
-      - name: Fetch the release file with the repo token and serve it on localhost
+      - name: The dmg of the release
+        id: file
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          FILE="jobleft_${{ inputs.version }}_aarch64.dmg"
+          names="$(gh release view "${{ inputs.tag }}" -R "$GITHUB_REPOSITORY" --json assets -q '.assets[].name')"
+          for f in "jobleft_${{ inputs.version }}_universal.dmg" "jobleft_${{ inputs.version }}_aarch64.dmg"; do
+            if printf '%s\n' "$names" | grep -qxF "$f"; then echo "file=$f" >> "$GITHUB_OUTPUT"; echo "dmg: $f"; break; fi
+          done
+          grep -q '^file=' "$GITHUB_OUTPUT" || { echo "${{ inputs.tag }} has no jobleft_${{ inputs.version }}_universal.dmg or _aarch64.dmg"; exit 1; }
+          if [ "${{ matrix.arch }}" = x64 ] && ! grep -q '_universal\.dmg$' "$GITHUB_OUTPUT"; then
+            echo "skip=true" >> "$GITHUB_OUTPUT"
+            echo "This release has only an Apple silicon dmg: nothing to check on Intel."
+          fi
+
+      - name: Fetch the release file with the repo token and serve it on localhost
+        if: steps.file.outputs.skip != 'true'
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          FILE="${{ steps.file.outputs.file }}"
           mkdir -p serve
           gh release download "${{ inputs.tag }}" -R "$GITHUB_REPOSITORY" --pattern "$FILE" --dir serve
           ls -l serve
           shasum -a 256 "serve/$FILE"
           (cd serve && nohup python3 -m http.server 8765 --bind 127.0.0.1 >/dev/null 2>&1 &)
           for i in $(seq 1 30); do curl -sf -o /dev/null -r 0-0 "http://127.0.0.1:8765/$FILE" && break; sleep 1; done
-          printf '[{"slug":"jobleft","file":"%s","url":"http://127.0.0.1:8765/%s","tag":"%s","runner":"arm64"}]\n' "$FILE" "$FILE" "${{ inputs.tag }}" > draft-apps.json
+          printf '[{"slug":"jobleft","file":"%s","url":"http://127.0.0.1:8765/%s","tag":"%s","runner":"%s"}]\n' "$FILE" "$FILE" "${{ inputs.tag }}" "${{ matrix.arch }}" > draft-apps.json
           cat draft-apps.json
 
       - name: Download (quarantine flag on), install to /Applications and open the app
-        run: bash check.sh draft-apps.json arm64 jobleft
+        if: steps.file.outputs.skip != 'true'
+        run: |
+          echo "this runner: $(uname -m)"
+          bash check.sh draft-apps.json ${{ matrix.arch }} jobleft
 
       - name: Judge the result
+        if: steps.file.outputs.skip != 'true'
         shell: bash
         run: |
           set -euo pipefail
@@ -94,5 +125,5 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: results-arm64
+          name: results-${{ matrix.arch }}
           path: results

@@ -7,17 +7,23 @@
 //   node apps/shell/scripts/updater-latest-json.mjs \
 //     --version 0.1.9 \
 //     --base-url https://github.com/Blueturboguy07/jobleft/releases/download/v0.1.9/ \
-//     --platform darwin-aarch64=out/jobleft_0.1.9_aarch64.app.tar.gz \
-//     --platform windows-x86_64=out/jobleft_0.1.9_x64-setup.exe \
+//     --platform darwin-aarch64=out/jobleft_0.1.12_universal.app.tar.gz \
+//     --platform darwin-x86_64=out/jobleft_0.1.12_universal.app.tar.gz \
+//     --platform windows-x86_64=out/jobleft_0.1.12_x64-setup.exe \
 //     [--notes "text" | --notes-file CHANGES.md] [--pub-date 2026-11-18T00:00:00Z] \
 //     [--config apps/shell/src-tauri/tauri.conf.json] [--out out/latest.json]
 //
 // Each file needs its signature next to it (<file>.sig, from `tauri build` or `tauri signer sign`).
 // The url of each platform is --base-url + the file name, so for a GitHub release it is the
-// absolute asset URL. Checks (any failure writes nothing and exits 1):
+// absolute asset URL. A universal macOS app (arm64 + x86_64 in one bundle) is given for both macOS
+// targets: Apple silicon copies read darwin-aarch64, Intel copies darwin-x86_64.
+// Checks (any failure writes nothing and exits 1):
 //   - the signature verifies (minisign Ed25519) over the file with the configured public key;
 //   - the signature's trusted comment carries `version:<--version>` (requireSignedVersion);
-//   - every url is absolute https (http only with --allow-http, for a local test feed).
+//   - every url is absolute https (http only with --allow-http, for a local test feed);
+//   - a macOS update bundle is built for its target, by its name: darwin-aarch64 takes an _aarch64 or
+//     _universal .app.tar.gz, darwin-x86_64 an _x64 or _universal one (an Intel Mac must never get an
+//     Apple-silicon-only app).
 import { createHash, createPublicKey, verify } from "node:crypto";
 import { readFileSync, writeFileSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
@@ -56,6 +62,8 @@ for (const spec of opt.platform) {
   const target = spec.slice(0, eq);
   const file = spec.slice(eq + 1);
   if (!/^(darwin|windows|linux)-(aarch64|x86_64|i686|armv7)(-(app|nsis|msi|appimage|deb|rpm))?$/.test(target)) die(`unknown updater target ${target}`);
+  const archProblem = darwinArchProblem(target, basename(file));
+  if (archProblem) die(archProblem);
   const data = readFileSync(file);
   const signature = readFileSync(`${file}.sig`, "utf8").trim();
   const signed = checkSignature(data, signature, pub, file);
@@ -72,6 +80,15 @@ const text = `${JSON.stringify(feed, null, 2)}\n`;
 if (opt.out) { writeFileSync(opt.out, text); console.error(`wrote ${opt.out}`); } else process.stdout.write(text);
 
 function die(msg) { console.error(`updater-latest-json: ${msg}`); process.exit(1); }
+
+// The same rule as apps/shell/scripts/updater-verify-feed.mjs.
+function darwinArchProblem(target, name) {
+  const m = /^darwin-(aarch64|x86_64)\b/.exec(target);
+  if (!m) return null;
+  const arch = m[1] === "aarch64" ? "aarch64" : "x64";
+  if (new RegExp(`_(${arch}|universal)\\.app\\.tar\\.gz$`).test(name)) return null;
+  return `${target}: ${name} is not an _${arch} or _universal .app.tar.gz (an update bundle for another processor)`;
+}
 
 function b64(s) { return Buffer.from(s.trim(), "base64"); }
 

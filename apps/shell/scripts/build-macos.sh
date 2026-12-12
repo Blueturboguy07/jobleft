@@ -3,12 +3,14 @@
 # entitlements the Node sidecar needs, every Mach-O inside the bundle signed (the notary service refuses one that is
 # not), the app notarized and stapled, and the dmg rebuilt around the stapled app, signed, notarized and stapled too
 # (an unstapled dmg needs the network to validate and then reads as a corrupt download).
-# A notarized build also gets the update bundle: jobleft_<version>_aarch64.app.tar.gz and its .sig, packed from the
+# A notarized build also gets the update bundle: jobleft_<version>_<arch>.app.tar.gz and its .sig, packed from the
 # stapled app and signed with the publik update key (apps/shell/scripts/updater-pack-macos.sh, docs/updates.md).
+# <arch> comes from the app's main binary: universal (arm64 + x86_64, the release app), aarch64 or x64; the dmg is
+# jobleft_<version>_<arch>.dmg. codesign signs every architecture of a universal file.
 #
 # Usage: apps/shell/scripts/build-macos.sh [--skip-notarize] [--app <jobleft.app> --out <dir>]
 #   --app <jobleft.app>          do not build: sign, notarize and pack this app, built elsewhere (the
-#                                jobleft-macos-arm64-app artifact of publik-build.yml; scripts/publik-release.sh uses
+#                                jobleft-macos-universal-app artifact of publik-build.yml; scripts/publik-release.sh uses
 #                                this). The app is signed in place. Its Contents/Resources/publik-app-token.txt must
 #                                carry the public publik app token.
 #   --out <dir>                  where the dmg and the update bundle go (default: the cargo target bundle folders)
@@ -90,7 +92,12 @@ fi
 DMG_DIR="${OUT:-$CARGO_TARGET_DIR/release/bundle/dmg}"
 mkdir -p "$DMG_DIR"
 DMG_DIR="$(cd "$DMG_DIR" && pwd)"
-DMG="$DMG_DIR/jobleft_${VERSION}_aarch64.dmg"
+case "$(lipo -archs "$APP/Contents/MacOS/jobleft")" in
+  arm64) ARCH=aarch64 ;;
+  x86_64) ARCH=x64 ;;
+  *) ARCH=universal ;;
+esac
+DMG="$DMG_DIR/jobleft_${VERSION}_${ARCH}.dmg"
 echo "==> Building the dmg around the signed app: $DMG"
 STAGE="$(mktemp -d)"
 # An APFS clone (cp -c) takes no disk space; a plain copy when the volume cannot clone.
@@ -114,4 +121,4 @@ fi
 echo
 echo "App: $APP"
 echo "Dmg: $DMG ($(du -h "$DMG" | cut -f1))"
-if [ "$SKIP_NOTARIZE" = 0 ]; then echo "Update bundle: $UPD/jobleft_${VERSION}_aarch64.app.tar.gz (+ .sig)"; else echo "Not notarized: no update bundle (it is made only from a notarized app)."; fi
+if [ "$SKIP_NOTARIZE" = 0 ]; then echo "Update bundle: $UPD/jobleft_${VERSION}_${ARCH}.app.tar.gz (+ .sig)"; else echo "Not notarized: no update bundle (it is made only from a notarized app)."; fi

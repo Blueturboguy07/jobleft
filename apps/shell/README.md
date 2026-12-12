@@ -42,9 +42,9 @@ link on this workspace's install policy.
 
 | Path in `jobleft.app/Contents` | Source | Made by |
 |---|---|---|
-| `MacOS/jobleft` | `src-tauri/src` | `tauri build` |
-| `MacOS/node` | `src-tauri/binaries/node-aarch64-apple-darwin`: the official Node 24.18.0 arm64 binary from nodejs.org, checked against its `SHASUMS256.txt` | `node apps/shell/scripts/fetch-node.mjs` (downloads, verifies the sha, extracts; skips when present). Windows: `--target win-x64` puts `node-x86_64-pc-windows-msvc.exe` next to it |
-| `Resources/server/` | `apps/server` (src, ui-fallback, package.json) with every `@jobleft/*` package it needs under `node_modules/@jobleft/<name>` and the production third-party packages flat under `node_modules/<name>` (from `pnpm deploy --prod`; `onnxruntime-node` keeps only its darwin/arm64 binary). Every `.ts` file is transpiled to `.js` by esbuild, file by file, so workers and `import.meta.url` paths still work; Node never strips types inside `node_modules` | `scripts/pack.ts` |
+| `MacOS/jobleft` | `src-tauri/src` | `tauri build` (a release: `tauri build --target universal-apple-darwin`, arm64 + x86_64 in one file) |
+| `MacOS/node` | `src-tauri/binaries/node-aarch64-apple-darwin`: the official Node 24.18.0 arm64 binary from nodejs.org, checked against its `SHASUMS256.txt`. A release: `node-universal-apple-darwin`, the arm64 and the x64 binaries (each checked) joined with `lipo -create` | `node apps/shell/scripts/fetch-node.mjs` (downloads, verifies the sha, extracts; skips when present). `--target darwin-universal` writes the arm64, the x86_64 and the universal file (the universal Tauri build needs all three). Windows: `--target win-x64` puts `node-x86_64-pc-windows-msvc.exe` next to it |
+| `Resources/server/` | `apps/server` (src, ui-fallback, package.json) with every `@jobleft/*` package it needs under `node_modules/@jobleft/<name>` and the production third-party packages flat under `node_modules/<name>` (from `pnpm deploy --prod`; `onnxruntime-node` keeps only its darwin/arm64 binary; with `--target darwin-universal` also darwin/x64, from onnxruntime-node 1.23.2 because later versions ship no macOS x86_64 binary; `scripts/check-onnx.mjs` runs a model with it). Every `.ts` file is transpiled to `.js` by esbuild, file by file, so workers and `import.meta.url` paths still work; Node never strips types inside `node_modules` | `scripts/pack.ts` |
 | `Resources/ui/` | `apps/ui/dist` | `scripts/pack.ts` |
 | `Resources/publik-app-token.txt` | the public publik app token (`pat_jobleft_...`) from `JOBLEFT_PUBLIK_APP_TOKEN` or the git-ignored `apps/shell/publik-app-token.local`; empty when neither exists. With it, the shell starts the server with `JOBLEFT_PUBLIK_ALLOW_LIVE=1`; without it, "Connect to publik" is refused in plain words | `scripts/pack.ts` |
 
@@ -59,7 +59,8 @@ fetched by the bootstrapper when a machine lacks it). `.github/workflows/windows
 builds the installer (`pack.ts --target win-x64`, `tauri build --bundles nsis`), installs it silently, starts the app,
 checks health, stops it through the shutdown route, and attaches `jobleft_<version>_x64-setup.exe` and its updater
 signature (`.sig`) to a release.
-The installer is not code-signed yet (publik lists it as unsigned).
+The installer is code-signed (Azure Artifact Signing) only when the repo has the six `AZURE_*` secrets (docs/updates.md,
+"Windows code signing"); until then it is not code-signed (publik lists it as unsigned).
 
 ## Test hooks (environment; the app never sets them)
 

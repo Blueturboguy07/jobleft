@@ -245,6 +245,7 @@ Note (parsers lane, 2026-09-25): `packages/parsers/src/geo-us.ts`, `geo-world.ts
 | Package | Version | Licence | Use |
 |---|---|---|---|
 | onnxruntime-node | 1.30.0 | MIT | Runs the fit model on the CPU (`packages/store`). Its install script (downloads CUDA files on Linux only) does not run and is not needed on macOS: the macOS binary is in the package |
+| onnxruntime-node (macOS Intel binaries only) | 1.23.2 | MIT | The universal macOS app takes `bin/napi-v6/darwin/x64` (the native binding and `libonnxruntime.1.23.2.dylib`) from this version, the last one with macOS x86_64 binaries (`apps/shell/scripts/pack.ts`, sha512 pinned). The JavaScript stays 1.30.0 |
 | onnxruntime-common | 1.30.0 | MIT | Tensor types for onnxruntime-node |
 | adm-zip 0.6.1, global-agent 4.1.3 and their dependencies (define-data-property, define-properties, es-define-property, es-errors, escape-string-regexp, globalthis, gopd, has-property-descriptors, matcher, object-keys, semver, serialize-error, type-fest) | as locked | MIT, BSD-3-Clause (global-agent), ISC (semver), MIT or CC0-1.0 (type-fest) | Used only by onnxruntime-node's install script, which never runs; installed because they are declared dependencies |
 
