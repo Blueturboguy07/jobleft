@@ -155,10 +155,16 @@ test('pacing: two processes sharing the database never send to one host less tha
     // the booking: see RULE_MS. Windows keeps its wider allowance (15.6 ms clock steps, slow commits).
     const floor = process.platform === 'win32' ? MIN_GAP_MS - 400 : RULE_MS;
     for (let i = 1; i < times.length; i++) assert.ok(times[i]! - times[i - 1]! >= floor, `gap ${times[i]! - times[i - 1]!}`);
-    // A different host is not held up.
+    // A different host is not held up: it does not wait for a slot of 'feed.example'. A held-up request would wait a
+    // full booked gap (MIN_GAP_MS, 1100 ms) from the request that left just now. What a new host does wait for is its
+    // own database commits (one, or two when the first commit is slow enough to make the request "late"). On a loaded
+    // Windows runner they took 200 ms or more together (main, Dec 12-13 2026: this line failed 2 of 3 runs with the
+    // old limit of 200 ms; the whole test took 2.8-3.0 s against 2.2 s of booked waits). So the limit is the rule
+    // (RULE_MS), which is still under what a held-up request waits, and the message gives the time.
     const t0 = Date.now();
     await pa.wait('other.example', 0);
-    assert.ok(Date.now() - t0 < 200);
+    const otherHostMs = Date.now() - t0;
+    assert.ok(otherHostMs < RULE_MS, `a different host waited ${otherHostMs} ms`);
   } finally { a?.close(); b?.close(); cleanup(dir); } // closed before the removal: Windows cannot delete an open database
 });
 

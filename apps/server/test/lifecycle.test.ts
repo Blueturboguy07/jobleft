@@ -98,8 +98,12 @@ test('the server stops within 10 seconds after its parent is killed', async () =
   const code = await waitExit(a.child, 12000);
   assert.equal(code, 0);
   assert.ok(Date.now() - t0 < 10000);
-  const r = await raw(info.port, { path: '/api/v1/health' }).catch(() => null);
-  assert.equal(r, null, 'the port is closed');
+  // The process is gone (exit code 0 above). Test files run at the same time, and every server takes the first free
+  // port of the same ten (DEFAULT_PORT .. +PORT_SPAN), so the server of another file can already listen on this port:
+  // a plain health answer does not prove that this server still runs (Windows CI, Dec 13 2026: a health answer from
+  // another server failed this test). A request with this server's launch token does: only this server accepts it.
+  const r = await raw(info.port, { path: '/api/v1/storage', headers: { 'x-jobleft-token': a.token } }).catch(() => null);
+  assert.ok(r === null || r.status !== 200, `this server no longer answers on its port (status ${r?.status})`);
   cleanup(home);
 });
 
