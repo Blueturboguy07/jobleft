@@ -482,6 +482,9 @@ function pairPort(code: PairingCode): string {
   return String(code.port ?? window.location.port);
 }
 
+/** Each release carries this file (.github/workflows/publik-build.yml, scripts/publik-release.sh). */
+const EXTENSION_ZIP_URL = 'https://github.com/Blueturboguy07/jobleft/releases/latest/download/jobleft-chrome-extension.zip';
+
 function ExtensionTab() {
   const pairings = useApi<PairingInfo[]>('pairings', () => call('listPairings'));
   const [code, setCode] = useState<PairingCode | null>(null);
@@ -496,6 +499,16 @@ function ExtensionTab() {
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
       <Panel title="Pair the browser extension" desc="The jobleft extension fills application forms from your profile in your own browser. It fills; you review; you submit. It never submits for you.">
+        <div className="jl-small jl-muted">
+          To add the extension to Chrome:
+          <ol style={{ margin: '4px 0 0', paddingLeft: 20 }}>
+            <li>Download <a href={EXTENSION_ZIP_URL} target="_blank" rel="noopener noreferrer">jobleft-chrome-extension.zip</a>. It is not in the Chrome Web Store.</li>
+            <li>Open the zip file to unpack it. Keep the unpacked folder: Chrome runs the extension from it.</li>
+            <li>In Chrome, type <strong>chrome://extensions</strong> in the address bar.</li>
+            <li>Turn on <strong>Developer mode</strong>, press <strong>Load unpacked</strong> and choose the folder.</li>
+            <li>Press <strong>Show a pairing code</strong> below, then click the jobleft button in Chrome.</li>
+          </ol>
+        </div>
         {code ? (
           <div className="jl-row" style={{ gap: 16 }}>
             <span className="jl-display" style={{ fontSize: 40, letterSpacing: '0.2em' }} aria-label={`Pairing code ${code.code.split('').join(' ')}`}>{code.code}</span>
@@ -505,7 +518,6 @@ function ExtensionTab() {
           <Button type="primary" shape="round" style={{ alignSelf: 'flex-start' }} onClick={async () => { try { const c = await call('pairingCode'); setLeft(secondsLeft(c.expiresAt)); setCode(c); } catch (e) { ui.message?.error((e as UiError).message); } }}>Show a pairing code</Button>
         )}
         <p className="jl-small jl-muted" style={{ margin: 0 }}>The extension never gets your connections, AI keys or backups.</p>
-        <p className="jl-small jl-muted" style={{ margin: 0 }}>The Chrome extension is not bundled with jobleft and is not on the Chrome Web Store. To install it, build apps/extension from the <a href="https://github.com/Blueturboguy07/jobleft" target="_blank" rel="noopener noreferrer">jobleft source code</a> and load apps/extension/dist at chrome://extensions (turn on Developer mode, then Load unpacked).</p>
       </Panel>
       <Panel title="Paired extensions">
         {pairings.error && <InlineError error={pairings.error} onRetry={() => { void pairings.reload(); }} />}
