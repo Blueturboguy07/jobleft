@@ -74,6 +74,19 @@ jobs:
       - name: Build the UI
         run: pnpm --filter @jobleft/ui build
 
+      # A release file: Settings, Extension links to it, and scripts/publik-release.sh attaches it.
+      - name: Chrome extension zip
+        run: |
+          pnpm --filter @jobleft/extension build
+          (cd apps/extension/dist && zip -qr -X "$GITHUB_WORKSPACE/jobleft-chrome-extension.zip" .)
+          ls -l jobleft-chrome-extension.zip
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: jobleft-chrome-extension
+          path: jobleft-chrome-extension.zip
+          if-no-files-found: error
+
       # The darwin-arm64 and darwin-x64 archives, each checked against nodejs.org's SHASUMS256.txt, joined with lipo.
       - name: Node runtime for the sidecar
         run: node apps/shell/scripts/fetch-node.mjs --target darwin-universal

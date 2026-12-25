@@ -24,6 +24,7 @@
 #      Signing only when the repo has the AZURE_* secrets). A run that fails only in its test steps (known flaky
 #      tests) is started again, up to 3 runs in all. ci.yml must be green on the commit.
 #   5. Windows: the installer and its .sig from that run, checked against the app's public key, on the draft.
+#      The Chrome extension zip from the same run, on the draft (Settings, Extension links to it).
 #   6. macOS: the universal app from that run (every Mach-O for arm64 and x86_64: check-macos-archs.sh), signed on this
 #      Mac with the Developer ID (inner binaries first, every architecture, hardened runtime, Entitlements.plist),
 #      notarized and stapled, the dmg around it (signed, notarized, stapled) and the update bundle (.app.tar.gz + .sig,
@@ -84,7 +85,9 @@ TAG="v$VERSION"
 DMG="${APP}_${VERSION}_universal.dmg"
 TGZ="${APP}_${VERSION}_universal.app.tar.gz"
 EXE="${APP}_${VERSION}_x64-setup.exe"
-BINARIES=("$DMG" "$TGZ" "$TGZ.sig" "$EXE" "$EXE.sig")
+# The Chrome extension. Its name has no version: the app links to releases/latest/download/<name>.
+EXT="jobleft-chrome-extension.zip"
+BINARIES=("$DMG" "$TGZ" "$TGZ.sig" "$EXE" "$EXE.sig" "$EXT")
 WORK="$ROOT/.cache/publik-release/$TAG"
 mkdir -p "$WORK"
 
@@ -270,6 +273,7 @@ Installed copies of $APP 0.1.9 or later update to this version by themselves: th
 - \`$EXE\`: Windows x64 installer (NSIS). $EXE_SIGNING
 - \`$TGZ\` and \`.sig\`: the macOS update package (the stapled app) and its update signature.
 - \`$EXE.sig\`: the update signature of the Windows installer.
+- \`$EXT\`: the Chrome extension. Unpack it, then use "Load unpacked" at chrome://extensions.
 - \`latest.json\` and \`latest.json.sig\`: the update feed for this version and its signature (the update key).
 - \`SHA256SUMS.txt\`: the sha256 of each file.
 EOF
@@ -353,6 +357,17 @@ if [ "$STATE" != published ]; then
       --platform "windows-x86_64=$W/$EXE" --out "$W/check.json" 2>&1 | sed 's/^/      /' \
       || die "$EXE.sig does not verify with the app's public key or does not name $VERSION"
     upload "$W/$EXE" "$W/$EXE.sig"
+    purge "$W"
+  fi
+
+  if has_asset "$EXT"; then
+    ok "$EXT is on the draft"
+  else
+    need_disk
+    W="$WORK/extension"; purge "$W"; mkdir -p "$W"
+    gh run download "$RUN" -R "$REPO" -n jobleft-chrome-extension -D "$W"
+    unzip -p "$W/$EXT" manifest.json | grep -q '"manifest_version": 3' || die "the run's $EXT has no extension manifest"
+    upload "$W/$EXT"
     purge "$W"
   fi
 
@@ -458,6 +473,8 @@ if [ "$STATE" != published ]; then
   printf '%s\n' "$PV" | grep -qxF "FileVersion=$VERSION.0" || die "$EXE: $(printf '%s' "$PV" | tr '\n' ' ')"
   ok "$EXE: ProductVersion $VERSION, FileVersion $VERSION.0"
 
+  fetch_checked "$EXT"; rm -f "$V/$EXT"
+
   # 7d. The feed, from the files as they are on the release; then its own signature and the sums.
   node apps/shell/scripts/updater-latest-json.mjs --version "$VERSION" --base-url "$BASE_URL" \
     --platform "darwin-aarch64=$V/$TGZ" --platform "darwin-x86_64=$V/$TGZ" --platform "windows-x86_64=$V/$EXE" \
@@ -467,8 +484,8 @@ if [ "$STATE" != published ]; then
   ensure_tauri_cli
   apps/shell/scripts/updater-sign-file.sh "$V/latest.json" "$VERSION" >/dev/null || die "could not sign latest.json"
   for f in latest.json latest.json.sig; do printf '%s  %s\n' "$(sha "$V/$f")" "$f" >> "$SUMS"; done
-  for f in "$DMG" "$EXE" "$EXE.sig" "$TGZ" "$TGZ.sig" latest.json latest.json.sig; do grep -E "  $f\$" "$SUMS" | head -1; done > "$V/SHA256SUMS.txt"
-  [ "$(wc -l < "$V/SHA256SUMS.txt" | tr -d ' ')" = 7 ] || die "SHA256SUMS.txt does not have 7 lines"
+  for f in "$DMG" "$EXE" "$EXE.sig" "$TGZ" "$TGZ.sig" "$EXT" latest.json latest.json.sig; do grep -E "  $f\$" "$SUMS" | head -1; done > "$V/SHA256SUMS.txt"
+  [ "$(wc -l < "$V/SHA256SUMS.txt" | tr -d ' ')" = 8 ] || die "SHA256SUMS.txt does not have 8 lines"
   node apps/shell/scripts/updater-verify-feed.mjs --feed "$V/latest.json" --feed-sig "$V/latest.json.sig" --dir "$V" \
     --base-url "$BASE_URL" --expect-platforms darwin-aarch64,darwin-x86_64,windows-x86_64 | sed 's/^/      /' || die "the feed does not verify"
   upload "$V/latest.json" "$V/latest.json.sig" "$V/SHA256SUMS.txt"
@@ -485,7 +502,7 @@ if [ "$STATE" != published ]; then
   ( cd "$V" && shasum -a 256 -c "$B/SHA256SUMS.txt" --ignore-missing >/dev/null ) || die "SHA256SUMS.txt does not hold for the files here"
   node apps/shell/scripts/updater-verify-feed.mjs --feed "$B/latest.json" --feed-sig "$B/latest.json.sig" --dir "$V" \
     --base-url "$BASE_URL" --expect-platforms darwin-aarch64,darwin-x86_64,windows-x86_64 >/dev/null || die "the feed on the release does not verify"
-  ok "latest.json, latest.json.sig and SHA256SUMS.txt on the draft are the checked files; each of the 7 lines of SHA256SUMS.txt is GitHub's digest of that file"
+  ok "latest.json, latest.json.sig and SHA256SUMS.txt on the draft are the checked files; each of the 8 lines of SHA256SUMS.txt is GitHub's digest of that file"
   cp "$V/latest.json" "$WORK/latest.json"
   digests > "$WORK/digests.checked"
   purge "$V"

@@ -482,6 +482,9 @@ function pairPort(code: PairingCode): string {
   return String(code.port ?? window.location.port);
 }
 
+/** Each release carries this file (.github/workflows/publik-build.yml, scripts/publik-release.sh). */
+const EXTENSION_ZIP_URL = 'https://github.com/Blueturboguy07/jobleft/releases/latest/download/jobleft-chrome-extension.zip';
+
 function ExtensionTab() {
   const pairings = useApi<PairingInfo[]>('pairings', () => call('listPairings'));
   const [code, setCode] = useState<PairingCode | null>(null);
@@ -496,6 +499,16 @@ function ExtensionTab() {
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
       <Panel title="Pair the browser extension" desc="The jobleft extension fills application forms from your profile in your own browser. It fills; you review; you submit. It never submits for you.">
+        <div className="jl-small jl-muted">
+          To add the extension to Chrome:
+          <ol style={{ margin: '4px 0 0', paddingLeft: 20 }}>
+            <li>Download <a href={EXTENSION_ZIP_URL} target="_blank" rel="noopener noreferrer">jobleft-chrome-extension.zip</a>. It is not in the Chrome Web Store.</li>
+            <li>Unpack the zip file (on Windows: right-click it, then Extract All). Keep the folder: Chrome runs the extension from it.</li>
+            <li>In Chrome, type <strong>chrome://extensions</strong> in the address bar.</li>
+            <li>Turn on <strong>Developer mode</strong>, press <strong>Load unpacked</strong> and choose the folder.</li>
+            <li>Press <strong>Show a pairing code</strong> below, then click the jobleft button in Chrome (look under the puzzle-piece icon).</li>
+          </ol>
+        </div>
         {code ? (
           <div className="jl-row" style={{ gap: 16 }}>
             <span className="jl-display" style={{ fontSize: 40, letterSpacing: '0.2em' }} aria-label={`Pairing code ${code.code.split('').join(' ')}`}>{code.code}</span>
