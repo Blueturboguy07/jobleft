@@ -505,6 +505,7 @@ function ExtensionTab() {
           <Button type="primary" shape="round" style={{ alignSelf: 'flex-start' }} onClick={async () => { try { const c = await call('pairingCode'); setLeft(secondsLeft(c.expiresAt)); setCode(c); } catch (e) { ui.message?.error((e as UiError).message); } }}>Show a pairing code</Button>
         )}
         <p className="jl-small jl-muted" style={{ margin: 0 }}>The extension never gets your connections, AI keys or backups.</p>
+        <p className="jl-small jl-muted" style={{ margin: 0 }}>The Chrome extension is not bundled with jobleft and is not on the Chrome Web Store. To install it, build apps/extension from the <a href="https://github.com/Blueturboguy07/jobleft" target="_blank" rel="noopener noreferrer">jobleft source code</a> and load apps/extension/dist at chrome://extensions (turn on Developer mode, then Load unpacked).</p>
       </Panel>
       <Panel title="Paired extensions">
         {pairings.error && <InlineError error={pairings.error} onRetry={() => { void pairings.reload(); }} />}
