@@ -503,10 +503,10 @@ function ExtensionTab() {
           To add the extension to Chrome:
           <ol style={{ margin: '4px 0 0', paddingLeft: 20 }}>
             <li>Download <a href={EXTENSION_ZIP_URL} target="_blank" rel="noopener noreferrer">jobleft-chrome-extension.zip</a>. It is not in the Chrome Web Store.</li>
-            <li>Open the zip file to unpack it. Keep the unpacked folder: Chrome runs the extension from it.</li>
+            <li>Unpack the zip file (on Windows: right-click it, then Extract All). Keep the folder: Chrome runs the extension from it.</li>
             <li>In Chrome, type <strong>chrome://extensions</strong> in the address bar.</li>
             <li>Turn on <strong>Developer mode</strong>, press <strong>Load unpacked</strong> and choose the folder.</li>
-            <li>Press <strong>Show a pairing code</strong> below, then click the jobleft button in Chrome.</li>
+            <li>Press <strong>Show a pairing code</strong> below, then click the jobleft button in Chrome (look under the puzzle-piece icon).</li>
           </ol>
         </div>
         {code ? (
