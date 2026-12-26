@@ -30,17 +30,9 @@ export function isAlive(pid: number): boolean {
   try { process.kill(pid, 0); return true; } catch (e) { return (e as NodeJS.ErrnoException).code === 'EPERM'; }
 }
 
-/** Elapsed seconds of a process (`ps -o etime=`, on Windows PowerShell's Get-Process), or null when unknown. */
+/** Elapsed seconds of a process from `ps -o etime=` ([[dd-]hh:]mm:ss), or null when unknown. */
 function processAgeSeconds(pid: number): number | null {
-  if (process.platform === 'win32') {
-    try {
-      const cmd = `[int]((Get-Date) - (Get-Process -Id ${pid}).StartTime).TotalSeconds`;
-      const out = execFileSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', cmd], { encoding: 'utf8', timeout: 10_000, windowsHide: true, stdio: ['ignore', 'pipe', 'ignore'] }).trim();
-      return /^\d+$/.test(out) ? Number(out) : null; // no answer (another user's process): holderAlive() reads the run file
-    } catch {
-      return null;
-    }
-  }
+  if (process.platform === 'win32') return null; // no ps here: holderAlive() reads the run file instead
   try {
     const out = execFileSync('/bin/ps', ['-o', 'etime=', '-p', String(pid)], { encoding: 'utf8', timeout: 3000, env: { LC_ALL: 'C', PATH: '/usr/bin:/bin' } }).trim();
     const m = /^(?:(\d+)-)?(?:(\d+):)?(\d+):(\d+)$/.exec(out);
@@ -68,7 +60,7 @@ export function holderAlive(h: LockHolder, lockFile?: string): boolean {
     const start = Date.now() - age * 1000;
     return Math.abs(start - h.procStart) < 5000;
   }
-  // No process start time (Windows may refuse it). A live jobleft writes run/server.json with its pid right after
+  // No process start time on this system (Windows). A live jobleft writes run/server.json with its pid right after
   // it listens; a pid that another program reused never does. A server that is still starting gets a few seconds.
   if (!lockFile) return true; // cannot tell: be safe, treat as alive
   const runFile = join(dirname(lockFile), 'server.json');

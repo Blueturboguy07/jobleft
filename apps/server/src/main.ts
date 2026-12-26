@@ -11,9 +11,10 @@
 // Exit codes: 0 stopped cleanly; 1 could not start; 2 the data folder was refused (newer, read-only, full, not
 // jobleft) and left untouched; 3 another jobleft server already uses this data folder.
 
+import { rmSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
-import { newLaunchToken, resolveHome } from './home.ts';
+import { homeLayout, newLaunchToken, resolveHome } from './home.ts';
 import { DataFolderError } from './db/open.ts';
 import { PublikGate } from './http/publik-gate.ts';
 import { ensureSignedIn, gateScreen, selfTest } from './publik.ts';
@@ -94,13 +95,21 @@ process.on('uncaughtException', (e) => {
 const gate = env.JOBLEFT_PUBLIK_ALLOW_LIVE === '1' && env.JOBLEFT_OFFLINE !== '1' ? new PublikGate() : null;
 
 // The shell runs as one copy only. So when it starts this server and another one still holds the data folder, that one
-// was left by a crash and leaves within seconds: wait for it, do not give up.
+// was left by a crash and leaves within seconds: wait for it, do not give up. When the folder is still held after that
+// and nothing answers on the holder's port, the holder's process number now belongs to another program (after a
+// reboot, Windows can give it out again): the lock is left over.
 async function startWaiting(opts: Parameters<typeof startServer>[0]): ReturnType<typeof startServer> {
-  const deadline = Date.now() + (parent ? 10_000 : 0);
+  const deadline = Date.now() + 10_000;
+  let removed = false;
   for (;;) {
     try { return await startServer(opts); } catch (e) {
-      if (!(e instanceof AlreadyRunningError) || Date.now() >= deadline) throw e;
-      await new Promise((r) => setTimeout(r, 250));
+      if (!(e instanceof AlreadyRunningError) || !parent) throw e;
+      if (Date.now() < deadline) { await new Promise((r) => setTimeout(r, 250)); continue; }
+      if (removed || !e.run) throw e;
+      const url = `http://127.0.0.1:${e.run.port}/api/v1/health`;
+      if (await fetch(url, { signal: AbortSignal.timeout(3000) }).then((r) => r.ok, () => false)) throw e;
+      rmSync(homeLayout(home).lockFile, { force: true });
+      removed = true;
     }
   }
 }

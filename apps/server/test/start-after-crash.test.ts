@@ -3,10 +3,10 @@ import assert from 'node:assert/strict';
 import { spawn, type ChildProcess } from 'node:child_process';
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
+import { createServer, type AddressInfo } from 'node:net';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { acquireLock } from '../src/lock.ts';
 
 const MAIN = fileURLToPath(new URL('../src/main.ts', import.meta.url));
 const ENV = { ...process.env, DO_NOT_TRACK: '1', JOBLEFT_OFFLINE: '1', JOBLEFT_AUTO_CRAWL: '0', JOBLEFT_SEED_BOARDS: 'none', JOBLEFT_SECRET_STORE: 'memory' };
@@ -41,18 +41,23 @@ test('a server started by the shell waits for the service a crash left behind', 
   }
 });
 
-test('a left lock whose process number now belongs to another program is taken over', async () => {
+test('a left lock whose process number now belongs to another program does not block a start by the shell', async () => {
   const home = mkdtempSync(join(tmpdir(), 'jobleft-pid-'));
   const other = spawn(process.execPath, ['-e', 'setInterval(() => {}, 1000)'], { stdio: 'ignore' });
+  let next: ChildProcess | null = null;
   try {
+    const free = createServer();
+    const port = await new Promise<number>((r) => free.listen(0, '127.0.0.1', () => r((free.address() as AddressInfo).port)));
+    await new Promise((r) => free.close(r)); // nothing answers on this port
     mkdirSync(join(home, 'run'));
     writeFileSync(join(home, 'run', 'server.lock'), JSON.stringify({ pid: other.pid, procStart: 1000, lockedAt: '2026-01-01T00:00:00Z', nonce: 'x' }));
-    writeFileSync(join(home, 'run', 'server.json'), JSON.stringify({ pid: other.pid, port: 47821, token: 'old' }));
-    const lock = acquireLock(join(home, 'run', 'server.lock'));
-    assert.equal(lock.ok, true);
-    if (lock.ok) lock.release();
+    writeFileSync(join(home, 'run', 'server.json'), JSON.stringify({ pid: other.pid, port, token: 'old' }));
+    next = spawn(process.execPath, [MAIN, '--home', home], { env: { ...ENV, JOBLEFT_PARENT_PID: String(process.pid) }, stdio: 'ignore' });
+    assert.ok(await runPid(home, next.pid!, 40_000), `the server started (exit ${next.exitCode})`);
   } finally {
+    next?.kill();
     other.kill();
-    rmSync(home, { recursive: true, force: true });
+    await sleep(500);
+    rmSync(home, { recursive: true, force: true, maxRetries: 5 });
   }
 });
