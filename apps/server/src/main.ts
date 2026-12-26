@@ -93,8 +93,20 @@ process.on('uncaughtException', (e) => {
 // A server started from source has no app token, so it serves the UI as before and sends no usage counts.
 const gate = env.JOBLEFT_PUBLIK_ALLOW_LIVE === '1' && env.JOBLEFT_OFFLINE !== '1' ? new PublikGate() : null;
 
+// The shell runs as one copy only. So when it starts this server and another one still holds the data folder, that one
+// was left by a crash and leaves within seconds: wait for it, do not give up.
+async function startWaiting(opts: Parameters<typeof startServer>[0]): ReturnType<typeof startServer> {
+  const deadline = Date.now() + (parent ? 10_000 : 0);
+  for (;;) {
+    try { return await startServer(opts); } catch (e) {
+      if (!(e instanceof AlreadyRunningError) || Date.now() >= deadline) throw e;
+      await new Promise((r) => setTimeout(r, 250));
+    }
+  }
+}
+
 try {
-  const s = await startServer({
+  const s = await startWaiting({
     home,
     port,
     launchToken: token,

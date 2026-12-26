@@ -277,11 +277,14 @@ fn self_test_sidecar(app: &AppHandle) {
 fn wait_ready(home: &Path, token: &str, child: &mut Child) -> Result<u16, String> {
     let start = Instant::now();
     let run = home.join("run/server.json");
+    // Only the run file of this child counts: a service left by a crash still answers for a moment, and a window
+    // opened on it stayed blank once it was gone.
+    let pid = u64::from(child.id());
     while start.elapsed() < READY_TIMEOUT {
         if let Ok(Some(status)) = child.try_wait() {
             return Err(format!("the local service stopped at once (exit {status}); see logs/sidecar.log"));
         }
-        if let Some(j) = read_json(&run) {
+        if let Some(j) = read_json(&run).filter(|j| j.get("pid").and_then(|p| p.as_u64()) == Some(pid)) {
             if let Some(port) = j.get("port").and_then(|p| p.as_u64()) {
                 let port = port as u16;
                 if let Some((200, body)) = http(port, "GET", "/api/v1/health", token, None) {
