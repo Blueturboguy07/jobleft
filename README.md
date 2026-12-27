@@ -1,6 +1,6 @@
 # jobleft
 
-A job-search app that runs on your Mac. It reads employers' public job boards straight from the employer, keeps every job in a local database, ranks them against your profile, and helps you tailor a resume, track applications and reach the people you already know. Your profile, resumes, tracker, notes and connections never leave your computer. The one exception is AI, and only for the provider you pick.
+A job-search app that runs on your Mac. It reads employers' public job boards straight from the employer, keeps every job in a local database, ranks them against your profile, and helps you tailor a resume, track applications and reach the people you already know. Your profile, resumes, tracker, notes and connections never leave your computer. The exceptions are AI, and only for the provider you pick, and a bug report, only when you press Send Report.
 
 ![The jobleft feed](docs/images/feed.png)
 

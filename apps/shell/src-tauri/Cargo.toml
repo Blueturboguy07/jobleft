@@ -1,6 +1,6 @@
 [package]
 name = "jobleft-shell"
-version = "0.1.15"
+version = "0.1.16"
 description = "jobleft desktop shell: starts the local server as a sidecar, opens the window, lives in the menu bar"
 edition = "2021"
 rust-version = "1.90"
@@ -31,6 +31,12 @@ tauri-plugin-dialog = "2.8.4"
 [target.'cfg(unix)'.dependencies]
 libc = "0.2"
 
+[target.'cfg(target_os = "macos")'.dependencies]
+# The Dock menu (src/publik_dock.rs).
+objc2 = "0.6"
+
 [target.'cfg(windows)'.dependencies]
+# "Report a Bug" in the taskbar menu (src/publik_report.rs).
+windows = { version = "0.58", features = ["Win32_System_Com", "Win32_UI_Shell", "Win32_UI_Shell_Common", "Win32_UI_Shell_PropertiesSystem"] }
 # Windows has no osascript: alerts go through the notification plugin (a toast) there.
 tauri-plugin-notification = "2"

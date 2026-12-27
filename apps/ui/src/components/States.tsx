@@ -102,7 +102,8 @@ export class ErrorBoundary extends Component<{ children: ReactNode; label?: stri
   override componentDidUpdate(prev: { resetKey?: string }): void {
     if (prev.resetKey !== this.props.resetKey && this.state.failed) this.setState({ failed: false });
   }
-  override componentDidCatch(): void { /* no crash reporter: nothing leaves this computer */ }
+  // no crash reporter: nothing leaves by itself; a bug report that the person sends names the kind of the error
+  override componentDidCatch(error: Error): void { globalThis.PublikReport?.note(`Screen error: ${error.name}`); }
   override render(): ReactNode {
     if (!this.state.failed) return this.props.children;
     return (
