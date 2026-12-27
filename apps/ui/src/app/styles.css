@@ -70,7 +70,6 @@ a { color: var(--jl-accent-ink); }
 .jl-assist-btn { width: 36px; height: 36px; border-radius: 18px; border: 0; background: var(--jl-accent-tint2); color: var(--jl-accent-ink); display: inline-flex; align-items: center; justify-content: center; cursor: pointer; flex: 0 0 auto; }
 .jl-assist-btn:hover, .jl-assist-btn[aria-expanded='true'] { background: rgba(0, 240, 160, 0.38); }
 .jl-search { width: 240px; }
-@media (max-width: 1100px) { .jl-search { width: 190px; } } /* room for the bug button on one row */
 .jl-search .ant-input-affix-wrapper, .jl-search.ant-input-affix-wrapper { background: var(--jl-input); border-color: transparent; border-radius: 20px; }
 .jl-content { flex: 1; min-height: 0; min-width: 0; display: flex; position: relative; }
 .jl-banner { flex: 0 0 auto; }
