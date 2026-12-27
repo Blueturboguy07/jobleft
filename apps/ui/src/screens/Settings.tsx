@@ -559,6 +559,7 @@ function AboutTab() {
         <Table size="small" pagination={false} rowKey="what" dataSource={[
           { what: 'Your profile, resumes, tracker, notes, connections, searches', where: 'Stay on this computer. Only the parts an AI step you start needs go to your AI provider (next rows).' },
           { what: 'Requests to employers\' public job boards', where: 'Sent to those boards, one a second per site, with no personal data. A careers link you paste is read the same way.' },
+          { what: 'A bug report (Report a Bug)', where: 'Sent to publik for the people who build jobleft, only when you press Send Report: your text, your screenshots, your email if you give it, and the lines under "Also sent".' },
           { what: 'AI steps (chat, tailoring, letters, messages, practice)', where: `Sent to ${aiWhere}: the job's text and the parts of your profile, resume or contact the step needs.` },
           { what: 'Company facts (when you open a company block or ask for them)', where: 'The company name goes to free public sources: Wikidata, SEC EDGAR and GLEIF. No personal data.' },
           { what: '"Check for newer data" (shipped datasets)', where: 'Only when a release location is set: asks it for newer data files, with no personal data. This build has none set, so nothing is sent.' },

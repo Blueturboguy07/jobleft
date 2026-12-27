@@ -3,6 +3,7 @@
 import { useEffect, useRef } from 'react';
 import { Button } from 'antd';
 import { Art, LogoMark, Wordmark } from '../components/Art.tsx';
+import { seePage } from '../components/BugButton.tsx';
 import { ChatPanel, ConnectionBanner, Rail, TopBar, type ScreenId } from '../components/Shell.tsx';
 import { PublikLinkWatcher } from '../components/PublikConnect.tsx';
 import { ErrorBoundary } from '../components/States.tsx';
@@ -59,6 +60,11 @@ export function App() {
     }
     if (setupPending(setup.data, legacy) && route[0] !== 'onboarding') navigate('onboarding', { replace: true });
   }, [profile.data, setup.data]);
+
+  // the names of the screens for a bug report; the job list only when it is one of the four fixed lists
+  const at = route[0] === 'onboarding' ? 'setup' : (route[0] ?? 'jobs') in WINDOW_TITLES ? route[0] ?? 'jobs' : route[0] === 'boards' ? 'settings' : null;
+  const list = at === 'jobs' && route[1] ? ((JOB_TABS as string[]).includes(route[1]) ? route[1] : 'detail') : null;
+  useEffect(() => { if (at) seePage(list ? `${at}/${list}` : at); }, [at, list]);
 
   if (!hasToken()) return <NoToken />;
   if (route[0] === 'onboarding') {

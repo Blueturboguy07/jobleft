@@ -23,6 +23,7 @@ import { importChanges } from '../lib/importMerge.ts';
 import { PAY_RULE, cleanForSave, problemsIn, serverProblems, type FieldProblem } from '../lib/profileErrors.ts';
 import { CONNECT_ROUTE, PUBLIK_FIRST } from '../lib/aiSetup.ts';
 import { IconSparkle } from '../components/Icons.tsx';
+import { BugButton, seePage } from '../components/BugButton.tsx';
 import { LAST_STEP, MAX_FUNCTION_LENGTH, addJobFunction, bodyToSave, closedState, keptState, replaceUpload, resumeSetup, toInput, type PendingImport } from '../lib/onboarding.ts';
 
 /** jobleft 0.1.2 and earlier kept "skipped" only in this browser; read once to carry it over, never written again. */
@@ -76,6 +77,8 @@ export function Onboarding() {
   const savedKey = useRef('');
   const chain = useRef<Promise<void>>(Promise.resolve());
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  useEffect(() => { seePage(`setup: ${STEPS[step] ?? 'start'}`); }, [step]);
 
   // Open where the person was: the saved step and what they had chosen or typed (JL-onboarding-2, -11).
   useEffect(() => {
@@ -307,6 +310,7 @@ export function Onboarding() {
 
   return (
     <main className="jl-onboard">
+      <div className="jl-onboard-bug"><BugButton /></div>
       <div className="jl-row" style={{ width: '100%', maxWidth: 760 }}>
         <LogoMark size={36} /><Wordmark size={24} />
         <span className="jl-grow" />

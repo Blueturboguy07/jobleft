@@ -27,6 +27,7 @@ import { recoverInterruptedRestore } from './services/backup.ts';
 import { createSecretStore, type ServerSecretStore } from './services/secrets.ts';
 import { readRunFile, removeRunFile, writeRunFile, type RunInfo } from './runfile.ts';
 import { PUBLIK_DEFAULT_BASE_URL, type PublikSignIn } from '@jobleft/ai-engine';
+import { REPORT_PATH, handleReport } from './http/report.ts';
 import { GATE_PATH, GATE_SCRIPT_PATH, type PublikGate } from './http/publik-gate.ts';
 import { provision, readCredential, setChoice } from './publik.ts';
 import { APP_VERSION } from './version.ts';
@@ -253,6 +254,13 @@ export async function startServer(opts: ServerOptions): Promise<RunningServer> {
         if (!tokenMatches(headerValue(req, LAUNCH_TOKEN_HEADER), launchDigest)) { sendError(req, res, new ApiFailure('unauthorized', 'This request needs the app\'s launch token.')); return; }
         if (method === 'POST' && mediaType(req) !== 'application/json') { sendError(req, res, new ApiFailure('unsupported_media_type', 'This request needs a JSON body (content-type: application/json).')); return; }
         await gate.handle(req, res, method);
+        return;
+      }
+      // "Report a Bug" (the app window only, with the launch token). It works before the sign-in too.
+      if (url.pathname === REPORT_PATH) {
+        routeName = 'publikReport';
+        if (!tokenMatches(headerValue(req, LAUNCH_TOKEN_HEADER), launchDigest)) { sendError(req, res, new ApiFailure('unauthorized', 'This request needs the app\'s launch token.')); return; }
+        await handleReport(req, res, method);
         return;
       }
       if (method !== 'GET' && method !== 'HEAD') { sendError(req, res, new ApiFailure('not_found', 'There is nothing here.')); return; }

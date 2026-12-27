@@ -81,6 +81,8 @@ export async function call<K extends RouteName>(name: K, input?: CallInput<K>): 
   } catch (e) {
     const err = toUiError(e);
     // a call that cannot reach the local service tells the banner at once (it does not wait for its next check)
+    // for a bug report: the kind of the error only, never its text (it can name an employer or a file)
+    globalThis.PublikReport?.note(`${name}: ${err.code}`);
     if (err.code === 'unreachable') window.dispatchEvent(new Event('jl-unreachable'));
     throw err;
   }

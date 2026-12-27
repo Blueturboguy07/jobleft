@@ -29,6 +29,9 @@
 //! `PUBLIK_UPDATE_SELF_TEST_SIDECAR=1` the local service starts first, see `self_test_sidecar`).
 
 pub mod move_to_apps;
+mod publik_report;
+#[cfg(target_os = "macos")]
+mod publik_dock;
 pub mod updates;
 
 use std::fs;
@@ -345,7 +348,8 @@ fn open_window(app: &AppHandle, port: u16, token: &str) -> tauri::Result<()> {
     let builder = WebviewWindowBuilder::new(app, "main", WebviewUrl::External(url))
         .title("jobleft")
         .inner_size(iw, ih)
-        .min_inner_size(mw, mh);
+        .min_inner_size(mw, mh)
+        .on_page_load(|window, payload| publik_report::page_load(&window, payload.event()));
     let builder = match place {
         Some((x, y)) => builder.position(x, y),
         None => builder.center(),
@@ -553,8 +557,12 @@ pub fn run() {
     let builder = builder
         // Links with target=_blank and window.open go to the default browser (the plugin's JS shim patches both).
         .plugin(tauri_plugin_opener::init())
-        .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
-            // A second launch: bring the one window forward and do nothing else.
+        .plugin(tauri_plugin_single_instance::init(|app, args, _cwd| {
+            // The taskbar's "Report a Bug" starts the app again with an argument.
+            if args.iter().any(|a| a == publik_report::ARGUMENT) {
+                return publik_report::open(app);
+            }
+            // Any other second launch: bring the one window forward and do nothing else.
             show_main(app);
         }));
     // Signed self-update: the updater and dialog plugins (src/updates.rs).
@@ -617,7 +625,8 @@ pub fn run() {
             let last = MenuItem::with_id(app, "last", &last_check_text(port, &shell.token), false, None::<&str>)?;
             let updates_item = MenuItem::with_id(app, "updates", "Check for Updates…", true, None::<&str>)?;
             let quit_item = MenuItem::with_id(app, "quit", "Quit jobleft", true, Some("CmdOrCtrl+Q"))?;
-            let menu = Menu::with_items(app, &[&open, &check, &pause, &last, &PredefinedMenuItem::separator(app)?, &updates_item, &quit_item])?;
+            let report = MenuItem::with_id(app, publik_report::MENU_ID, "Report a Bug", true, None::<&str>)?;
+            let menu = Menu::with_items(app, &[&open, &check, &pause, &last, &PredefinedMenuItem::separator(app)?, &report, &updates_item, &quit_item])?;
             let mut tray = TrayIconBuilder::with_id("jobleft")
                 .menu(&menu)
                 .show_menu_on_left_click(true)
@@ -647,6 +656,7 @@ pub fn run() {
                 tray = tray.icon(icon);
             }
             tray.build(app)?;
+            publik_report::setup(&handle)?;
 
             // SIGTERM or Ctrl-C (a `kill`, a logout, a test) quits the same way the menu bar item does.
             watch_term(&handle);

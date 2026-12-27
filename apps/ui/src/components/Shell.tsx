@@ -12,6 +12,7 @@ import { invalidate } from '../app/data.ts';
 import { setFeed, useAiSettings, useFeed, useNotifications, usePublik, useTrackerCounts } from '../app/session.ts';
 import { aiCheckFailed, lastAiCheck, subscribeAiCheck } from '../lib/aiHealth.ts';
 import { CONNECT_ROUTE, PUBLIK_FIRST, chipState } from '../lib/aiSetup.ts';
+import { BugButton } from './BugButton.tsx';
 import { openLinkPage, retryPublik } from './PublikConnect.tsx';
 import { LogoMark } from './Art.tsx';
 import { Chat } from './Chat.tsx';
@@ -172,6 +173,7 @@ export function TopBar({ screen, jobsTab }: { screen: ScreenId; jobsTab: string 
         {screen === 'jobs' && <JobSearch onRecommended={jobsTab === 'recommended'} />}
         {screen !== 'assistant' && <AssistantButton />}
         <ProviderChip />
+        <BugButton />
       </div>
     </header>
   );

@@ -134,6 +134,8 @@ const GATE_HTML = `<!doctype html>
   <div id="buttons"></div>
   <p id="link" hidden></p>
 </section></main>
+<script src="/publik-report.js"></script>
+<script src="/publik-report-start.js" data-float></script>
 <script src="/publik-gate.js"></script>
 </body>
 </html>
