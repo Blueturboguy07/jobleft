@@ -67,6 +67,8 @@ export function Onboarding() {
   const [imported, setImported] = useState<PendingImport | null>(null);
   /** The choice that ends the setup, once one was made: every other way out waits (JL-onboarding-10). */
   const [leaving, setLeaving] = useState<string | null>(null);
+  /** Where the person goes after the last page "Found a bug? Have an idea?", while it shows. */
+  const [then, setThen] = useState<string | null>(null);
   const leavingRef = useRef(false);
   const status = useRef<OnboardingState['status']>('new');
   const hadFacts = !!(profile.data && (profile.data.work.length || profile.data.skills.length || profile.data.education.length));
@@ -177,7 +179,12 @@ export function Onboarding() {
     // Blind test r2: setup ended on the balance screen with no word that it was done.
     if (how === 'done') ui.message?.success('Setup is done. You can change your answers on the Profile screen.');
   };
-  const finish = (goto: string) => leave(goto, 'done');
+  // Before the setup ends: one last page says where bug reports and ideas go. A person who saw it goes on at once.
+  const finish = async (goto: string) => {
+    const seen = await Promise.resolve(window.publikStepStore?.get()).catch(() => false);
+    if (seen === false && globalThis.PublikReport) setThen(goto);
+    else await leave(goto, 'done');
+  };
   const skip = () => leave('jobs', 'skipped');
   const upload = async (f: File) => {
     const ext = f.name.split('.').pop()?.toLowerCase();
@@ -317,6 +324,7 @@ export function Onboarding() {
         <Button type="text" disabled={!!leaving} loading={leaving === 'jobs' && step < LAST_STEP} onClick={() => { void skip(); }}>Skip setup</Button>
       </div>
       <div className="jl-onboard-card">
+        {then !== null ? <Feedback onDone={(send) => { void window.publikStepStore?.set(); setThen(null); void leave(then, 'done').then(() => { if (send) globalThis.PublikReport?.openReport(); }); }} /> : (<>
         {/* Earlier steps can be opened from their names; later ones need Next, which saves (JL-onboarding-7). */}
         <Steps size="small" current={step} onChange={(n) => { if (n < step) goTo(n); }} items={STEPS.map((t, i) => ({ title: t, disabled: i > step || !!leaving }))} responsive={false} style={{ marginBottom: 24 }} />
         {body[step]}
@@ -328,6 +336,7 @@ export function Onboarding() {
             ? <Button type="primary" shape="round" size="large" loading={busy} onClick={() => { void next(); }}>Next</Button>
             : <Button type="link" style={{ padding: 0 }} disabled={!!leaving} loading={leaving === 'jobs'} onClick={() => { void finish('jobs'); }}>Decide later and see my jobs</Button>}
         </div>
+        </>)}
       </div>
       {progress?.running && (
         <div className="jl-progress" style={{ marginTop: 16, width: '100%', maxWidth: 760 }} role="status">
@@ -336,6 +345,25 @@ export function Onboarding() {
         </div>
       )}
     </main>
+  );
+}
+
+/** The last page of the setup. The texts and the picture are the ones of publik-report.js. */
+function Feedback({ onDone }: { onDone: (send: boolean) => void }) {
+  const words = globalThis.PublikReport!.stepWords();
+  const bug = useRef<HTMLSpanElement>(null);
+  useEffect(() => bug.current?.replaceChildren(globalThis.PublikReport!.icon(28)), []);
+  return (
+    <Space direction="vertical" size={14} style={{ width: '100%', textAlign: 'center' }}>
+      <span className="jl-step-bug" ref={bug} />
+      <h2 className="jl-display" style={{ fontSize: 28 }}>{words.title}</h2>
+      <p style={{ margin: 0 }}>{words.text}</p>
+      <strong>{words.reply}</strong>
+      <div className="jl-row jl-wrap" style={{ justifyContent: 'center' }}>
+        <Button shape="round" size="large" onClick={() => onDone(true)}>{words.send}</Button>
+        <Button type="primary" shape="round" size="large" autoFocus onClick={() => onDone(false)}>{words.ok}</Button>
+      </div>
+    </Space>
   );
 }
 
