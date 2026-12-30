@@ -66,6 +66,13 @@ export function App() {
   const list = at === 'jobs' && route[1] ? ((JOB_TABS as string[]).includes(route[1]) ? route[1] : 'detail') : null;
   useEffect(() => { if (at) seePage(list ? `${at}/${list}` : at); }, [at, list]);
 
+  // The step "Found a bug? Have an idea?", one time, for a person whose setup is over (the setup has it as its own last
+  // page). It waits for a main screen that is quiet; the module itself waits for dialogs and typing.
+  const quiet = useRef(false);
+  quiet.current = hasToken() && at !== null && at !== 'setup' && !!profile.data && !!setup.data
+    && !setupPending(setup.data, onboardingSkipped());
+  useEffect(() => globalThis.PublikReport?.step({ store: window.publikStepStore, ready: () => quiet.current && document.hasFocus() }), []);
+
   if (!hasToken()) return <NoToken />;
   if (route[0] === 'onboarding') {
     document.title = 'Welcome · jobleft';

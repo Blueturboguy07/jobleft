@@ -15,6 +15,12 @@
       return answer.json()
     },
   })
+  // where the app keeps that the person saw the onboarding step: the port of this window can change at each start,
+  // and localStorage with it
+  const step = method => fetch('/publik-step', { method, headers: { 'x-jobleft-token': token() } })
+    .then(r => (r.ok ? r.json() : Promise.reject(new Error(`publik-step ${r.status}`))))
+    .then(j => j.seen === true)
+  window.publikStepStore = { get: () => step('GET'), set: () => step('POST') }
   // the version of the app, and the system (a Mac's web view hides both)
   fetch('/publik-report', { headers: { 'x-jobleft-token': token() } })
     .then(r => (r.ok ? r.json() : null))
