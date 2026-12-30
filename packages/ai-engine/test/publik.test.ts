@@ -203,7 +203,11 @@ test('a streamed answer never shows its temporary hold as the balance; the re-re
   });
 });
 
-test('JL-network-19: a daily-limit refusal says what happened (this step, not the balance), with the amounts and a local reset time', async () => {
+test('JL-network-19: a daily-limit refusal says what happened (this step, not the balance), with the amounts and a local reset time', async (t) => {
+  // A fixed clock: near 23:00 UTC "in one hour" is midnight UTC, and the last check below was then false.
+  const was = process.env.JOBLEFT_NOW;
+  process.env.JOBLEFT_NOW = '2026-09-27T15:00:00.000Z';
+  t.after(() => { if (was === undefined) delete process.env.JOBLEFT_NOW; else process.env.JOBLEFT_NOW = was; });
   await withPublik({ balanceUsd: 5 }, async (p) => {
     const { engine } = makeEngine({ publikBaseUrl: p.baseUrl });
     await engine.publik.connect(PUBLIK_DISCLOSURE_VERSION);
