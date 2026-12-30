@@ -231,7 +231,12 @@ try {
     const t6 = await p.eval('document.body.innerText');
     check('ai-step-offers-own-key', /own key|your key/i.test(t6), 'only publik and local model are offered');
     check('ai-step-has-back', await p.eval(`[...document.querySelectorAll('button')].some(b=>b.textContent.trim()==='Back')`), 'no Back button on step 6');
-    const clicked6 = await p.clickMatching('button', '^Continue with publik'); await sleep(2500);
+    const clicked6 = await p.clickMatching('button', '^Continue with publik');
+    // ---------- the last page: where bug reports and ideas go ----------
+    const stepShown = await p.waitFor(`/Found a bug\\? Have an idea\\?/.test(document.body.innerText)`, 10000);
+    check('setup-ends-with-the-feedback-step', stepShown, `screen: ${(await p.eval('document.body.innerText')).replace(/\s+/g, ' ').slice(0, 260)}`);
+    if (stepShown) { await audit(p, 'feedback-step'); await p.shot(join(SHOTS, 'onb-feedback-step.png')); await p.clickText('Got It'); }
+    await sleep(2500);
     const after6 = await p.eval('document.body.innerText');
     const h6 = await p.eval('location.hash');
     const left6 = /I have read this/i.test(after6) || /^#\/settings/.test(h6);
