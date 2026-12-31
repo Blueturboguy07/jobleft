@@ -4,7 +4,8 @@
   "version": "0.1.0",
   "description": "Fills job applications from your own jobleft app on this computer. You review every field and you submit.",
   "minimum_chrome_version": "120",
-  "permissions": ["storage", "activeTab", "scripting"],
+  "permissions": ["storage", "activeTab", "scripting", "nativeMessaging", "sidePanel"],
+  "side_panel": { "default_path": "resume-log.html" },
   "host_permissions": [
     "http://127.0.0.1:47821/*", "http://127.0.0.1:47822/*", "http://127.0.0.1:47823/*", "http://127.0.0.1:47824/*", "http://127.0.0.1:47825/*",
     "http://127.0.0.1:47826/*", "http://127.0.0.1:47827/*", "http://127.0.0.1:47828/*", "http://127.0.0.1:47829/*", "http://127.0.0.1:47830/*"

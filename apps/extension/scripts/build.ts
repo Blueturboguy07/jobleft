@@ -85,6 +85,8 @@ await build({ ...common, entryPoints: [join(root, 'src/background.ts')], outfile
 await build({ ...common, entryPoints: [join(root, 'src/content/main.ts')], outfile: join(out, 'content.js'), format: 'iife' });
 await build({ ...common, entryPoints: [join(root, 'src/popup.ts')], outfile: join(out, 'popup.js'), format: 'iife' });
 copyFileSync(join(root, 'static/popup.html'), join(out, 'popup.html'));
+await build({ ...common, entryPoints: [join(root, 'src/resume-log.ts')], outfile: join(out, 'resume-log.js'), format: 'iife' });
+copyFileSync(join(root, 'static/resume-log.html'), join(out, 'resume-log.html'));
 copyFileSync(join(root, 'static/popup.css'), join(out, 'popup.css'));
 
 const pkg = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8')) as { version: string };

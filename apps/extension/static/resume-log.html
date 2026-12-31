@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Get resume</title>
+<link rel="stylesheet" href="popup.css">
+<style>
+  body { width: auto; }
+  .bar { display: flex; align-items: center; gap: 8px; justify-content: space-between; margin-bottom: 6px; }
+  .bar .tools { display: flex; gap: 6px; }
+  #close { border: none; font-size: 16px; line-height: 1; padding: 4px 8px; }
+  .run { border: 1px solid #e0e6eb; border-radius: 10px; padding: 10px; margin: 8px 0; }
+  .run.running { border-color: #9bd3cb; }
+  .run.failed { border-color: #f3c4c4; }
+  .title { font-weight: 600; overflow-wrap: anywhere; }
+  .actions { display: flex; gap: 6px; align-items: center; margin-top: 8px; flex-wrap: wrap; }
+  .actions button.primary { width: auto; padding: 6px 10px; }
+  .badge.running { background: #e6f4f1; color: #0f5f58; }
+  .badge.done { background: #0f766e; color: #fff; }
+  .badge.failed { background: #fde8e8; color: #9b1c1c; }
+  .badge.stopped { background: #eef1f4; color: #44515e; }
+  pre.log { margin: 8px 0 0; max-height: 320px; overflow: auto; background: #0f172a; color: #e2e8f0; border-radius: 8px;
+            padding: 8px; font: 11px/1.45 ui-monospace, SFMono-Regular, Menlo, monospace; white-space: pre-wrap; overflow-wrap: anywhere; }
+  a { color: #0f5f58; }
+</style>
+</head>
+<body>
+<main>
+  <div class="bar">
+    <span class="logo">Get resume</span>
+    <span class="tools"><button id="clear" class="link" title="Remove finished runs from this list">Clear finished</button>
+    <button id="close" title="Close this panel" aria-label="Close">✕</button></span>
+  </div>
+  <div id="status" class="small muted"></div>
+  <div id="runs" aria-live="polite"><p class="muted">Loading…</p></div>
+</main>
+<script src="resume-log.js"></script>
+</body>
+</html>

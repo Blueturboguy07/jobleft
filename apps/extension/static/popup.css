@@ -29,3 +29,7 @@ ol { padding-left: 18px; margin: 6px 0; }
 ul { padding-left: 18px; margin: 4px 0; }
 details summary { cursor: pointer; color: #0f5f58; }
 .msg { margin-top: 8px; }
+textarea.askq { font: inherit; width: 100%; padding: 6px 8px; border: 1px solid #c6ced6; border-radius: 8px; resize: vertical; }
+input.num { font: inherit; width: 58px; padding: 3px 5px; border: 1px solid #c6ced6; border-radius: 6px; }
+.answer { white-space: pre-wrap; margin-top: 8px; }
+.answer:not(:empty) { background: #f4f8f7; border-radius: 8px; padding: 8px; }
